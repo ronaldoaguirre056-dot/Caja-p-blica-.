@@ -10,12 +10,14 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Build;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.WindowInsets;
 import android.widget.*;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -57,9 +59,11 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(NAVY);
+        getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(WHITE);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         prefs = getSharedPreferences("caja_rapida", MODE_PRIVATE);
         history = readArray("history");
         notes = readArray("notes");
@@ -94,16 +98,31 @@ public class MainActivity extends Activity {
         appRoot = new LinearLayout(this);
         appRoot.setOrientation(LinearLayout.VERTICAL);
         appRoot.setBackgroundColor(BG);
+        appRoot.setOnApplyWindowInsetsListener((v, insets) -> {
+            int topInset, bottomInset;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                topInset = bars.top;
+                bottomInset = bars.bottom;
+            } else {
+                topInset = insets.getSystemWindowInsetTop();
+                bottomInset = insets.getSystemWindowInsetBottom();
+            }
+            v.setPadding(0, topInset, 0, bottomInset);
+            return insets;
+        });
         pageScroll = new ScrollView(this);
+        pageScroll.setVerticalScrollBarEnabled(false);
         pageScroll.setFillViewport(true);
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(18), dp(17), dp(18), dp(25));
+        page.setPadding(dp(14), dp(10), dp(14), dp(12));
         pageScroll.addView(page);
         appRoot.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         navBar = buildNavigation();
-        appRoot.addView(navBar, new LinearLayout.LayoutParams(-1, dp(66)));
+        appRoot.addView(navBar, new LinearLayout.LayoutParams(-1, dp(59)));
         setContentView(appRoot);
+        appRoot.requestApplyInsets();
 
         if (tab == TAB_HOME) buildHome();
         else if (tab == TAB_ORDER) buildOrder();
@@ -126,7 +145,7 @@ public class MainActivity extends Activity {
         LinearLayout wrapper = new LinearLayout(this);
         wrapper.setOrientation(LinearLayout.VERTICAL);
         wrapper.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
-        wrapper.addView(bar, new LinearLayout.LayoutParams(-1, dp(65)));
+        wrapper.addView(bar, new LinearLayout.LayoutParams(-1, dp(58)));
         String[] icons = {"⌂", "▤", "＋", "↔", "♙", "☰"};
         String[] names = {"Inicio", "Pedido", "Cobrar", "Mov.", "Clientes", "Más"};
         for (int i = 0; i < names.length; i++) {
@@ -134,7 +153,7 @@ public class MainActivity extends Activity {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(3), dp(4), dp(3), dp(3));
+            item.setPadding(dp(2), dp(2), dp(2), dp(2));
             TextView icon = text(icons[i], 20, true, MUTED);
             icon.setGravity(Gravity.CENTER);
             TextView title = text(names[i], 9, true, MUTED);
@@ -168,36 +187,35 @@ public class MainActivity extends Activity {
     // ---------- HOME ----------
     private void buildHome() {
         addTop("CAJA RÁPIDA", "Tu caja, clara y ordenada.");
+
+        // Las tres tareas diarias quedan arriba para entrar con un solo toque.
+        page.addView(text("EMPEZÁ POR ACÁ", 14, true, NAVY));
+        LinearLayout primary = horizontal();
+        primary.addView(actionTile("＋", "COBRAR", "Registrar un pago", GREEN, () -> showTab(TAB_CHARGE)),
+            new LinearLayout.LayoutParams(0, dp(88), 1));
+        primary.addView(actionTile("▤", "ARMAR PEDIDO", "Sumar productos", BLUE, () -> showTab(TAB_ORDER)),
+            new LinearLayout.LayoutParams(0, dp(88), 1));
+        page.addView(primary);
+
+        LinearLayout secondary = horizontal();
+        secondary.addView(actionTile("✎", "ANOTAR", "Tareas rápidas", Color.rgb(133, 83, 205), () -> showTab(TAB_MORE)),
+            new LinearLayout.LayoutParams(0, dp(70), 1));
+        secondary.addView(actionTile("♙", "CLIENTES", "Tu agenda", Color.rgb(220, 132, 36), () -> showTab(TAB_CLIENTS)),
+            new LinearLayout.LayoutParams(0, dp(70), 1));
+        page.addView(secondary);
+
         double[] s = todaySummary();
         LinearLayout hero = card(NAVY);
-        TextView over = text("EFECTIVO QUE DEBERÍA HABER", 11, true, Color.rgb(197, 210, 235));
-        hero.addView(over);
-        hero.addView(text(money(s[8]), 32, true, WHITE));
-        hero.addView(text("Efectivo inicial + cobros − gastos − entregas", 11, false, Color.rgb(197, 210, 235)));
-        addSpace(hero, 14);
+        hero.addView(text("EFECTIVO QUE DEBERÍA HABER", 11, true, Color.rgb(197, 210, 235)));
+        hero.addView(text(money(s[8]), 30, true, WHITE));
         LinearLayout pair = horizontal();
-        pair.addView(metricInside("VENTAS DE HOY", money(s[10]), Color.rgb(215, 227, 255)), new LinearLayout.LayoutParams(0, -2, 1));
-        pair.addView(metricInside("TRANSFERENCIAS", money(s[9]), Color.rgb(215, 227, 255)), new LinearLayout.LayoutParams(0, -2, 1));
+        pair.addView(metricInside("VENTAS DE HOY", money(s[10]), Color.rgb(215, 227, 255)),
+            new LinearLayout.LayoutParams(0, -2, 1));
+        pair.addView(metricInside("TRANSFERENCIAS", money(s[9]), Color.rgb(215, 227, 255)),
+            new LinearLayout.LayoutParams(0, -2, 1));
         hero.addView(pair);
         page.addView(hero);
 
-        addSpace(page, 13);
-        TextView section = text("¿Qué necesitás hacer?", 19, true, NAVY);
-        page.addView(section);
-        LinearLayout primary = horizontal();
-        primary.addView(actionTile("▤", "ARMAR PEDIDO", "Sumá productos", BLUE, () -> showTab(TAB_ORDER)),
-            new LinearLayout.LayoutParams(0, dp(110), 1));
-        primary.addView(actionTile("＋", "COBRAR", "Vuelto inteligente", GREEN, () -> showTab(TAB_CHARGE)),
-            new LinearLayout.LayoutParams(0, dp(110), 1));
-        page.addView(primary);
-        LinearLayout secondary = horizontal();
-        secondary.addView(actionTile("✎", "ANOTAR", "Tareas rápidas", Color.rgb(133, 83, 205), () -> showTab(TAB_MORE)),
-            new LinearLayout.LayoutParams(0, dp(105), 1));
-        secondary.addView(actionTile("♙", "CLIENTES", "Tu agenda", Color.rgb(220, 132, 36), () -> showTab(TAB_CLIENTS)),
-            new LinearLayout.LayoutParams(0, dp(105), 1));
-        page.addView(secondary);
-
-        addSpace(page, 7);
         page.addView(text("RESUMEN DEL DÍA", 16, true, NAVY));
         LinearLayout stats = card(WHITE);
         addStat(stats, "Efectivo recibido", money(s[0]), BLUE);
@@ -210,7 +228,6 @@ public class MainActivity extends Activity {
         addStat(stats, "Saldo de transferencias", money(s[9]), BLUE);
         page.addView(stats);
 
-        addSpace(page, 7);
         LinearLayout quick = card(WHITE);
         quick.addView(text("ACCESOS RÁPIDOS", 14, true, NAVY));
         addActionRow(quick, "＋", "Registrar un gasto", "Descontarlo de la caja", () -> { showTab(TAB_ACTIVITY); showExpenseDialog(); });
@@ -218,7 +235,6 @@ public class MainActivity extends Activity {
         addActionRow(quick, "▣", "Cerrar la caja", "Comparar efectivo esperado y contado", () -> showTab(TAB_MORE));
         page.addView(quick);
 
-        addSpace(page, 7);
         page.addView(text("ÚLTIMOS COBROS", 16, true, NAVY));
         LinearLayout recent = card(WHITE);
         if (history.length() == 0) recent.addView(text("Todavía no hay cobros. Tocá COBRAR para registrar el primero.", 13, false, MUTED));
@@ -243,11 +259,11 @@ public class MainActivity extends Activity {
     private LinearLayout actionTile(String icon, String title, String subtitle, int accent, Runnable action) {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setPadding(dp(13), dp(12), dp(10), dp(10));
+        tile.setPadding(dp(10), dp(7), dp(8), dp(7));
         tile.setGravity(Gravity.CENTER_VERTICAL);
         tile.setBackground(background(WHITE, Color.rgb(230, 235, 244), 18));
         tile.setElevation(dp(1));
-        tile.addView(text(icon, 23, true, accent));
+        tile.addView(text(icon, 19, true, accent));
         tile.addView(text(title, 12, true, NAVY));
         tile.addView(text(subtitle, 10, false, MUTED));
         tile.setOnClickListener(v -> action.run());
@@ -427,7 +443,8 @@ public class MainActivity extends Activity {
 
     // ---------- CHARGE CALCULATOR ----------
     private void buildCharge() {
-        addTop("Nuevo cobro", "Una cuenta clara. El vuelto sale solo.");
+        addTop("Cobrar", "Importe, vuelto y guardado en un solo lugar.");
+
         LinearLayout amountCard = card(WHITE);
         amountCard.addView(text("1. ¿CUÁNTO TENÉS QUE COBRAR?", 12, true, MUTED));
         dueInput = amountField("Ej. 7.000");
@@ -435,17 +452,31 @@ public class MainActivity extends Activity {
         amountCard.addView(dueInput);
         page.addView(amountCard);
 
-        addSpace(page, 10);
+        // Resultado y botón principal inmediatamente debajo del importe.
+        LinearLayout smartCard = card(Color.rgb(235, 241, 255));
+        smartCard.addView(text("VUELTO O FALTANTE", 12, true, BLUE));
+        salePreview = text("Ingresá el importe y lo recibido para ver el resultado.", 18, true, NAVY);
+        salePreview.setPadding(0, dp(5), 0, dp(7));
+        smartCard.addView(salePreview);
+        LinearLayout smartButtons = horizontal();
+        smartButtons.addView(smallAction("Completar lo que falta", () -> completeShortage()),
+            new LinearLayout.LayoutParams(0, dp(39), 1));
+        smartButtons.addView(smallAction("Borrar", () -> clearCharge()),
+            new LinearLayout.LayoutParams(0, dp(39), 1));
+        smartCard.addView(smartButtons);
+        addButton(smartCard, "GUARDAR COBRO", true, () -> saveSale());
+        page.addView(smartCard);
+
         LinearLayout methodCard = card(WHITE);
         methodCard.addView(text("2. ¿CÓMO TE PAGAN?", 12, true, MUTED));
         LinearLayout modes = horizontal();
-        modes.addView(modeChip("Efectivo", MODE_CASH), new LinearLayout.LayoutParams(0, dp(44), 1));
-        modes.addView(modeChip("Transferencia", MODE_TRANSFER), new LinearLayout.LayoutParams(0, dp(44), 1));
-        modes.addView(modeChip("Mixto", MODE_MIXED), new LinearLayout.LayoutParams(0, dp(44), 1));
+        modes.addView(modeChip("Efectivo", MODE_CASH), new LinearLayout.LayoutParams(0, dp(42), 1));
+        modes.addView(modeChip("Transferencia", MODE_TRANSFER), new LinearLayout.LayoutParams(0, dp(42), 1));
+        modes.addView(modeChip("Mixto", MODE_MIXED), new LinearLayout.LayoutParams(0, dp(42), 1));
         methodCard.addView(modes);
         paymentFields = new LinearLayout(this);
         paymentFields.setOrientation(LinearLayout.VERTICAL);
-        paymentFields.setPadding(0, dp(8), 0, 0);
+        paymentFields.setPadding(0, dp(5), 0, 0);
         methodCard.addView(paymentFields);
         cashInput = amountField("Efectivo que te entregan");
         transferInput = amountField("Transferencia recibida");
@@ -453,76 +484,50 @@ public class MainActivity extends Activity {
         renderPaymentFields();
         page.addView(methodCard);
 
-        addSpace(page, 10);
         LinearLayout clientCard = card(WHITE);
         clientCard.addView(text("CLIENTE (OPCIONAL)", 11, true, MUTED));
         clientPicker = text("＋  Asociar cliente", 14, true, BLUE);
-        clientPicker.setPadding(0, dp(11), 0, dp(5));
+        clientPicker.setPadding(0, dp(7), 0, dp(3));
         clientPicker.setOnClickListener(v -> chooseClient());
         clientCard.addView(clientPicker);
         page.addView(clientCard);
 
-        addSpace(page, 10);
         LinearLayout noteCard = card(WHITE);
         noteCard.addView(text("NOTA DEL COBRO (OPCIONAL)", 11, true, MUTED));
         chargeNoteInput = new EditText(this);
         chargeNoteInput.setSingleLine(false);
         chargeNoteInput.setMinLines(2);
-        chargeNoteInput.setMaxLines(4);
-        chargeNoteInput.setTextSize(15);
+        chargeNoteInput.setMaxLines(3);
+        chargeNoteInput.setTextSize(14);
         chargeNoteInput.setTextColor(NAVY);
         chargeNoteInput.setHintTextColor(Color.rgb(160, 170, 186));
         chargeNoteInput.setHint("Ej. papas, pedido de la tarde, fiado...");
         chargeNoteInput.setGravity(Gravity.TOP | Gravity.START);
         chargeNoteInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        chargeNoteInput.setPadding(dp(13), dp(11), dp(13), dp(11));
+        chargeNoteInput.setPadding(dp(12), dp(9), dp(12), dp(9));
         chargeNoteInput.setBackground(background(Color.rgb(247, 249, 252), Color.rgb(227, 233, 242), 12));
-        noteCard.addView(chargeNoteInput, new LinearLayout.LayoutParams(-1, dp(82)));
+        noteCard.addView(chargeNoteInput, new LinearLayout.LayoutParams(-1, dp(68)));
         page.addView(noteCard);
 
-        addSpace(page, 10);
-        LinearLayout smartCard = card(Color.rgb(235, 241, 255));
-        smartCard.addView(text("3. CALCULADORA INTELIGENTE", 12, true, BLUE));
-        salePreview = text("Ingresá el importe y lo recibido para ver el resultado.", 18, true, NAVY);
-        salePreview.setPadding(0, dp(9), 0, dp(10));
-        smartCard.addView(salePreview);
-        LinearLayout smartButtons = horizontal();
-        smartButtons.addView(smallAction("Completar lo que falta", () -> completeShortage()), new LinearLayout.LayoutParams(0, -2, 1));
-        smartButtons.addView(smallAction("Borrar", () -> clearCharge()), new LinearLayout.LayoutParams(0, -2, 1));
-        smartCard.addView(smartButtons);
-        page.addView(smartCard);
-
-        addSpace(page, 10);
         LinearLayout exactCard = card(WHITE);
         exactCard.addView(text("¿QUERÉS DEVOLVER UN VUELTO EXACTO?", 12, true, MUTED));
-        exactCard.addView(text("Ejemplo: si el vuelto sería $3.000 y querés devolver $5.000, calculo cuánto adicional pedir.", 12, false, MUTED));
+        exactCard.addView(text("Calculá cuánto adicional pedir para entregar el vuelto que necesitás.", 12, false, MUTED));
         targetChangeInput = amountField("Vuelto que querés entregar (ej. 5.000)");
         exactCard.addView(targetChangeInput);
         LinearLayout targets = horizontal();
         String[] presets = {"1.000", "2.000", "5.000", "10.000"};
         for (String p : presets) {
-            TextView c = chip(p, () -> { targetChangeInput.setText(p.replace(".", "")); calculateExtraForTarget(); });
-            targets.addView(c, new LinearLayout.LayoutParams(0, dp(36), 1));
+            TextView preset = chip(p, () -> { targetChangeInput.setText(p.replace(".", "")); calculateExtraForTarget(); });
+            targets.addView(preset, new LinearLayout.LayoutParams(0, dp(34), 1));
         }
         exactCard.addView(targets);
-        addButton(exactCard, "CALCULAR CUÁNTO ADICIONAL PEDIR", true, () -> calculateExtraForTarget());
+        addButton(exactCard, "CALCULAR ADICIONAL", true, () -> calculateExtraForTarget());
         page.addView(exactCard);
-
-        addSpace(page, 10);
-        LinearLayout keypadCard = card(WHITE);
-        keypadCard.addView(text("TECLADO RÁPIDO", 11, true, MUTED));
-        keypadCard.addView(text("Tocá el campo que querés completar y usá estos números.", 11, false, MUTED));
-        addKeypad(keypadCard);
-        page.addView(keypadCard);
-
-        addSpace(page, 10);
-        addButton(page, "GUARDAR COBRO", true, () -> saveSale());
         addButton(page, "VOLVER AL INICIO", false, () -> showTab(TAB_HOME));
-        if (dueInput != null) {
-            activeAmountInput = dueInput;
-            dueInput.setBackground(background(Color.rgb(247, 249, 255), BLUE, 13));
-            watchAmounts();
-        }
+
+        activeAmountInput = dueInput;
+        dueInput.setBackground(background(Color.rgb(247, 249, 255), BLUE, 13));
+        watchAmounts();
         updateSalePreview();
     }
 
@@ -1271,19 +1276,19 @@ public class MainActivity extends Activity {
     // ---------- GENERAL UI / DATA HELPERS ----------
     private void addTop(String title, String subtitle) {
         page.addView(text("CAJA RÁPIDA  ·  " + today(), 10, true, BLUE));
-        page.addView(text(title, 27, true, NAVY));
-        page.addView(text(subtitle, 13, false, MUTED));
-        addSpace(page, 12);
+        page.addView(text(title, 23, true, NAVY));
+        page.addView(text(subtitle, 12, false, MUTED));
+        addSpace(page, 7);
     }
 
     private LinearLayout card(int color) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(15), dp(14), dp(15), dp(14));
-        box.setBackground(background(color, color == WHITE ? Color.rgb(231, 236, 244) : color, 18));
+        box.setPadding(dp(12), dp(10), dp(12), dp(10));
+        box.setBackground(background(color, color == WHITE ? Color.rgb(231, 236, 244) : color, 16));
         box.setElevation(dp(1));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.bottomMargin = dp(8);
+        p.bottomMargin = dp(5);
         box.setLayoutParams(p);
         return box;
     }
