@@ -1,0 +1,53 @@
+name: Build Caja Rápida Kiosco
+
+on:
+  push:
+    paths:
+      - "kiosco-source/**"
+      - "kiosco/**"
+      - ".github/workflows/build-kiosco.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Reconstruir el proyecto desde el archivo comprimido
+        run: |
+          cat kiosco-source/part*.b64 | base64 --decode | tar -xJf -
+
+      - name: Preparar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Preparar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar Android 35
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Compilar APK
+        run: gradle --no-daemon -p kiosco assembleDebug
+
+      - name: Publicar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Caja-Rapida-Kiosco-9.1
+          path: kiosco/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
