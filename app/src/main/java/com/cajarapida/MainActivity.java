@@ -4,41 +4,61 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
-import android.graphics.Color;
-import android.graphics.pdf.PdfDocument;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.*;
-import android.text.InputType;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
+import java.text.NumberFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
+    private static final int TAB_HOME = 0, TAB_CHARGE = 1, TAB_ACTIVITY = 2, TAB_CLIENTS = 3, TAB_MORE = 4;
+    private static final int MODE_CASH = 0, MODE_TRANSFER = 1, MODE_MIXED = 2;
     private static final int REQ_EXPORT = 741;
+    private static final int NAVY = Color.rgb(20, 34, 58);
+    private static final int BLUE = Color.rgb(49, 91, 235);
+    private static final int BG = Color.rgb(244, 247, 252);
+    private static final int MUTED = Color.rgb(111, 124, 145);
+    private static final int GREEN = Color.rgb(0, 143, 105);
+    private static final int RED = Color.rgb(205, 67, 67);
+    private static final int WHITE = Color.WHITE;
+
     private android.content.SharedPreferences prefs;
-    private LinearLayout root, historyBox, notesBox, clientsBox, expensesBox, handoffsBox, summaryBox, closuresBox;
-    private EditText dueInput, cashInput, extraInput, transferInput, noteInput, clientNameInput, clientPhoneInput;
-    private EditText expenseDescInput, expenseAmountInput, handoffAmountInput, handoffNoteInput;
-    private EditText openingInput, actualCashInput, pinInput;
-    private Spinner clientSpinner, expenseMethodSpinner, roundSpinner;
-    private TextView saleResult;
     private JSONArray history, notes, clients, expenses, handoffs, closures;
-    private String pendingExport = "";
-    private String pendingMime = "";
+    private LinearLayout appRoot, page, navBar;
+    private ScrollView pageScroll;
+    private int currentTab = TAB_HOME;
+    private int activityFilter = 0;
+    private int paymentMode = MODE_CASH;
+    private EditText dueInput, cashInput, transferInput, extraInput, targetChangeInput;
+    private EditText activeAmountInput;
+    private LinearLayout paymentFields;
+    private TextView salePreview, clientPicker;
+    private String selectedClient = "";
+    private String pendingExport = "", pendingMime = "";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        getWindow().setStatusBarColor(NAVY);
+        getWindow().setNavigationBarColor(WHITE);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         prefs = getSharedPreferences("caja_rapida", MODE_PRIVATE);
         history = readArray("history");
         notes = readArray("notes");
@@ -47,446 +67,880 @@ public class MainActivity extends Activity {
         handoffs = readArray("handoffs");
         closures = readArray("closures");
         if (!prefs.getString("pin_hash", "").isEmpty()) askForPin();
-        else buildScreen();
+        else showTab(TAB_HOME);
     }
 
     private void askForPin() {
-        final EditText pin = new EditText(this);
+        EditText pin = new EditText(this);
         pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         pin.setHint("PIN de la caja");
-        pin.setPadding(28, 18, 28, 18);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Caja Rápida protegida")
-            .setMessage("Ingresá tu PIN para entrar.").setView(pin)
-            .setCancelable(false).setPositiveButton("Entrar", null).create();
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("Caja Rápida protegida").setMessage("Ingresá tu PIN para entrar.")
+            .setView(pin).setCancelable(false).setPositiveButton("Entrar", null).create();
         dialog.setOnShowListener(x -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             if (hash(pin.getText().toString()).equals(prefs.getString("pin_hash", ""))) {
-                dialog.dismiss(); buildScreen();
-            } else {
-                pin.setError("PIN incorrecto");
-                pin.setText("");
-            }
+                dialog.dismiss(); showTab(TAB_HOME);
+            } else { pin.setError("PIN incorrecto"); pin.setText(""); }
         }));
         dialog.show();
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
 
-    private void buildScreen() {
-        ScrollView scroll = new ScrollView(this);
-        root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(22, 20, 22, 36);
-        root.setBackgroundColor(Color.rgb(246, 248, 251));
-        scroll.addView(root);
-        setContentView(scroll);
+    private void showTab(int tab) {
+        currentTab = tab;
+        appRoot = new LinearLayout(this);
+        appRoot.setOrientation(LinearLayout.VERTICAL);
+        appRoot.setBackgroundColor(BG);
+        pageScroll = new ScrollView(this);
+        pageScroll.setFillViewport(true);
+        page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(18), dp(17), dp(18), dp(25));
+        pageScroll.addView(page);
+        appRoot.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        navBar = buildNavigation();
+        appRoot.addView(navBar, new LinearLayout.LayoutParams(-1, dp(66)));
+        setContentView(appRoot);
 
-        root.addView(text("CAJA RÁPIDA", 28, true));
-        root.addView(text("Cobros, movimientos y anotaciones en un solo lugar", 14, false));
-
-        section("NUEVO COBRO");
-        dueInput = field("Importe que tenés que cobrar", true); root.addView(dueInput);
-        cashInput = field("Efectivo entregado por el cliente", true); root.addView(cashInput);
-        extraInput = field("Adicional solicitado / recibido", true); root.addView(extraInput);
-        transferInput = field("Transferencia recibida (opcional)", true); root.addView(transferInput);
-        clientSpinner = new Spinner(this); root.addView(clientSpinner); renderClientSpinner();
-        roundSpinner = spinner(new String[]{"100", "500", "1.000", "2.000", "5.000"});
-        root.addView(label("Redondear vuelto al próximo billete/importe:")); root.addView(roundSpinner);
-        Button smart = button("CALCULAR ADICIONAL PARA VUELTO REDONDO"); root.addView(smart);
-        smart.setOnClickListener(v -> suggestExtra());
-        saleResult = text("Completá el importe y lo recibido.", 18, true);
-        saleResult.setPadding(0, 12, 0, 12); root.addView(saleResult);
-        Button calc = button("CALCULAR VUELTO"); root.addView(calc);
-        calc.setOnClickListener(v -> calculateSale(false));
-        Button save = button("GUARDAR COBRO"); root.addView(save);
-        save.setOnClickListener(v -> calculateSale(true));
-
-        section("HISTORIAL DE COBROS");
-        historyBox = new LinearLayout(this); historyBox.setOrientation(1); root.addView(historyBox); renderHistory();
-
-        section("CLIENTES");
-        clientNameInput = field("Nombre del cliente", false); root.addView(clientNameInput);
-        clientPhoneInput = field("Teléfono (opcional)", true); root.addView(clientPhoneInput);
-        Button addClient = button("+ AGREGAR CLIENTE"); root.addView(addClient);
-        addClient.setOnClickListener(v -> addClient());
-        clientsBox = new LinearLayout(this); clientsBox.setOrientation(1); root.addView(clientsBox); renderClients();
-
-        section("GASTOS Y MOVIMIENTOS");
-        expenseDescInput = field("Descripción del gasto", false); root.addView(expenseDescInput);
-        expenseAmountInput = field("Importe del gasto", true); root.addView(expenseAmountInput);
-        expenseMethodSpinner = spinner(new String[]{"Efectivo", "Transferencia"}); root.addView(expenseMethodSpinner);
-        Button addExpense = button("+ REGISTRAR GASTO"); root.addView(addExpense);
-        addExpense.setOnClickListener(v -> addExpense());
-        expensesBox = new LinearLayout(this); expensesBox.setOrientation(1); root.addView(expensesBox); renderExpenses();
-
-        section("DINERO A ENTREGAR A LA KIOSQUERA");
-        handoffAmountInput = field("Importe que entregás", true); root.addView(handoffAmountInput);
-        handoffNoteInput = field("Detalle / motivo (opcional)", false); root.addView(handoffNoteInput);
-        Button addHandoff = button("REGISTRAR ENTREGA"); root.addView(addHandoff);
-        addHandoff.setOnClickListener(v -> addHandoff());
-        handoffsBox = new LinearLayout(this); handoffsBox.setOrientation(1); root.addView(handoffsBox); renderHandoffs();
-
-        section("ANOTAR FÁCIL");
-        noteInput = field("Escribí una nota en una línea…", false); root.addView(noteInput);
-        Button addNote = button("+ ANOTAR"); root.addView(addNote);
-        addNote.setOnClickListener(v -> addNote());
-        notesBox = new LinearLayout(this); notesBox.setOrientation(1); root.addView(notesBox); renderNotes();
-
-        section("CAJA DEL DÍA Y CIERRE");
-        openingInput = field("Efectivo inicial de la caja (opcional)", true);
-        openingInput.setText(prefs.getString("opening_cash", "0")); root.addView(openingInput);
-        Button saveOpening = button("GUARDAR EFECTIVO INICIAL"); root.addView(saveOpening);
-        saveOpening.setOnClickListener(v -> {
-            prefs.edit().putString("opening_cash", String.valueOf(number(openingInput))).apply();
-            refreshSummary(); toast("Efectivo inicial guardado");
-        });
-        summaryBox = new LinearLayout(this); summaryBox.setOrientation(1); root.addView(summaryBox); refreshSummary();
-        actualCashInput = field("Efectivo contado al cerrar", true); root.addView(actualCashInput);
-        Button close = button("CERRAR CAJA DEL DÍA"); root.addView(close);
-        close.setOnClickListener(v -> closeCash());
-        closuresBox = new LinearLayout(this); closuresBox.setOrientation(1); root.addView(closuresBox); renderClosures();
-
-        section("EXPORTAR INFORMES");
-        Button csv = button("EXPORTAR TODO A CSV (EXCEL)"); root.addView(csv);
-        csv.setOnClickListener(v -> exportCsv());
-        Button pdf = button("EXPORTAR RESUMEN DEL DÍA A PDF"); root.addView(pdf);
-        pdf.setOnClickListener(v -> exportPdf());
-
-        section("SEGURIDAD");
-        pinInput = field("PIN numérico de 4 a 8 dígitos", true); root.addView(pinInput);
-        Button setPin = button("GUARDAR / CAMBIAR PIN"); root.addView(setPin);
-        setPin.setOnClickListener(v -> setPin());
-        Button removePin = button("QUITAR PIN"); root.addView(removePin);
-        removePin.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Quitar protección").setMessage("La aplicación dejará de pedir PIN al abrir.")
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Quitar", (d, w) -> { prefs.edit().remove("pin_hash").apply(); pinInput.setText(""); toast("PIN quitado"); }).show());
-
-        root.addView(text("Los datos se guardan en este celular y funcionan sin internet.", 13, false));
+        if (tab == TAB_HOME) buildHome();
+        else if (tab == TAB_CHARGE) buildCharge();
+        else if (tab == TAB_ACTIVITY) buildActivity();
+        else if (tab == TAB_CLIENTS) buildClients();
+        else buildMore();
+        updateNavigation();
+        pageScroll.post(() -> pageScroll.scrollTo(0, 0));
     }
 
-    private TextView text(String s, int size, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(s); t.setTextSize(size); t.setTextColor(Color.rgb(28, 38, 52));
-        if (bold) t.setTypeface(null, Typeface.BOLD);
-        t.setPadding(0, 7, 0, 7);
+    private LinearLayout buildNavigation() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER);
+        bar.setPadding(dp(5), dp(5), dp(5), dp(5));
+        bar.setBackgroundColor(WHITE);
+        View line = new View(this);
+        line.setBackgroundColor(Color.rgb(229, 234, 242));
+        LinearLayout wrapper = new LinearLayout(this);
+        wrapper.setOrientation(LinearLayout.VERTICAL);
+        wrapper.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
+        wrapper.addView(bar, new LinearLayout.LayoutParams(-1, dp(65)));
+        String[] icons = {"⌂", "＋", "↔", "♙", "☰"};
+        String[] names = {"Inicio", "Cobrar", "Actividad", "Clientes", "Más"};
+        for (int i = 0; i < names.length; i++) {
+            final int index = i;
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(dp(3), dp(4), dp(3), dp(3));
+            TextView icon = text(icons[i], 20, true, MUTED);
+            icon.setGravity(Gravity.CENTER);
+            TextView title = text(names[i], 10, true, MUTED);
+            title.setGravity(Gravity.CENTER);
+            item.addView(icon);
+            item.addView(title);
+            item.setTag(index);
+            item.setOnClickListener(v -> showTab(index));
+            bar.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
+        }
+        // The wrapper gives the navigation a subtle top separator.
+        wrapper.setTag(bar);
+        return wrapper;
+    }
+
+    private void updateNavigation() {
+        if (navBar == null) return;
+        LinearLayout bar = (LinearLayout) navBar.getTag();
+        if (bar == null) return;
+        for (int i = 0; i < bar.getChildCount(); i++) {
+            LinearLayout item = (LinearLayout) bar.getChildAt(i);
+            boolean selected = i == currentTab;
+            item.setBackground(background(selected ? Color.rgb(235, 240, 255) : WHITE, 0, 15));
+            TextView icon = (TextView) item.getChildAt(0);
+            TextView title = (TextView) item.getChildAt(1);
+            icon.setTextColor(selected ? BLUE : MUTED);
+            title.setTextColor(selected ? BLUE : MUTED);
+        }
+    }
+
+    // ---------- HOME ----------
+    private void buildHome() {
+        addTop("CAJA RÁPIDA", "Tu caja, clara y ordenada.");
+        double[] s = todaySummary();
+        LinearLayout hero = card(NAVY);
+        TextView over = text("EFECTIVO QUE DEBERÍA HABER", 11, true, Color.rgb(197, 210, 235));
+        hero.addView(over);
+        hero.addView(text(money(s[8]), 32, true, WHITE));
+        hero.addView(text("Efectivo inicial + cobros − gastos − entregas", 11, false, Color.rgb(197, 210, 235)));
+        addSpace(hero, 14);
+        LinearLayout pair = horizontal();
+        pair.addView(metricInside("VENTAS DE HOY", money(s[10]), Color.rgb(215, 227, 255)), new LinearLayout.LayoutParams(0, -2, 1));
+        pair.addView(metricInside("TRANSFERENCIAS", money(s[9]), Color.rgb(215, 227, 255)), new LinearLayout.LayoutParams(0, -2, 1));
+        hero.addView(pair);
+        page.addView(hero);
+
+        addSpace(page, 13);
+        TextView section = text("¿Qué necesitás hacer?", 19, true, NAVY);
+        page.addView(section);
+        LinearLayout primary = horizontal();
+        primary.addView(actionTile("＋", "COBRAR", "Calcular vuelto", BLUE, () -> showTab(TAB_CHARGE)),
+            new LinearLayout.LayoutParams(0, dp(110), 1));
+        primary.addView(actionTile("▤", "MOVIMIENTOS", "Gastos y entregas", GREEN, () -> showTab(TAB_ACTIVITY)),
+            new LinearLayout.LayoutParams(0, dp(110), 1));
+        page.addView(primary);
+        LinearLayout secondary = horizontal();
+        secondary.addView(actionTile("✎", "ANOTAR", "Tareas rápidas", Color.rgb(133, 83, 205), () -> showTab(TAB_MORE)),
+            new LinearLayout.LayoutParams(0, dp(105), 1));
+        secondary.addView(actionTile("♙", "CLIENTES", "Tu agenda", Color.rgb(220, 132, 36), () -> showTab(TAB_CLIENTS)),
+            new LinearLayout.LayoutParams(0, dp(105), 1));
+        page.addView(secondary);
+
+        addSpace(page, 7);
+        page.addView(text("RESUMEN DEL DÍA", 16, true, NAVY));
+        LinearLayout stats = card(WHITE);
+        addStat(stats, "Efectivo recibido", money(s[0]), BLUE);
+        addStat(stats, "Vuelto entregado", money(s[1]), MUTED);
+        addStat(stats, "Efectivo neto de cobros", money(s[2]), GREEN);
+        addDivider(stats);
+        addStat(stats, "Gastos en efectivo", money(s[4]), RED);
+        addStat(stats, "Entregado a kiosquera", money(s[6]), RED);
+        addDivider(stats);
+        addStat(stats, "Saldo de transferencias", money(s[9]), BLUE);
+        page.addView(stats);
+
+        addSpace(page, 7);
+        LinearLayout quick = card(WHITE);
+        quick.addView(text("ACCESOS RÁPIDOS", 14, true, NAVY));
+        addActionRow(quick, "＋", "Registrar un gasto", "Descontarlo de la caja", () -> { showTab(TAB_ACTIVITY); showExpenseDialog(); });
+        addActionRow(quick, "⇢", "Registrar una entrega", "Dinero que entregás a la kiosquera", () -> { showTab(TAB_ACTIVITY); showHandoffDialog(); });
+        addActionRow(quick, "▣", "Cerrar la caja", "Comparar efectivo esperado y contado", () -> showTab(TAB_MORE));
+        page.addView(quick);
+
+        addSpace(page, 7);
+        page.addView(text("ÚLTIMOS COBROS", 16, true, NAVY));
+        LinearLayout recent = card(WHITE);
+        if (history.length() == 0) recent.addView(text("Todavía no hay cobros. Tocá COBRAR para registrar el primero.", 13, false, MUTED));
+        else {
+            int start = Math.max(0, history.length() - 4);
+            for (int i = history.length() - 1; i >= start; i--) {
+                JSONObject o = history.optJSONObject(i);
+                if (o != null) addHistoryLine(recent, o, false);
+            }
+        }
+        page.addView(recent);
+    }
+
+    private LinearLayout metricInside(String title, String value, int color) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(text(title, 10, true, color));
+        box.addView(text(value, 18, true, WHITE));
+        return box;
+    }
+
+    private LinearLayout actionTile(String icon, String title, String subtitle, int accent, Runnable action) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setPadding(dp(13), dp(12), dp(10), dp(10));
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setBackground(background(WHITE, Color.rgb(230, 235, 244), 18));
+        tile.setElevation(dp(1));
+        tile.addView(text(icon, 23, true, accent));
+        tile.addView(text(title, 12, true, NAVY));
+        tile.addView(text(subtitle, 10, false, MUTED));
+        tile.setOnClickListener(v -> action.run());
+        return tile;
+    }
+
+    // ---------- CHARGE CALCULATOR ----------
+    private void buildCharge() {
+        addTop("Nuevo cobro", "Una cuenta clara. El vuelto sale solo.");
+        LinearLayout amountCard = card(WHITE);
+        amountCard.addView(text("1. ¿CUÁNTO TENÉS QUE COBRAR?", 12, true, MUTED));
+        dueInput = amountField("Ej. 7.000");
+        amountCard.addView(dueInput);
+        page.addView(amountCard);
+
+        addSpace(page, 10);
+        LinearLayout methodCard = card(WHITE);
+        methodCard.addView(text("2. ¿CÓMO TE PAGAN?", 12, true, MUTED));
+        LinearLayout modes = horizontal();
+        modes.addView(modeChip("Efectivo", MODE_CASH), new LinearLayout.LayoutParams(0, dp(44), 1));
+        modes.addView(modeChip("Transferencia", MODE_TRANSFER), new LinearLayout.LayoutParams(0, dp(44), 1));
+        modes.addView(modeChip("Mixto", MODE_MIXED), new LinearLayout.LayoutParams(0, dp(44), 1));
+        methodCard.addView(modes);
+        paymentFields = new LinearLayout(this);
+        paymentFields.setOrientation(LinearLayout.VERTICAL);
+        paymentFields.setPadding(0, dp(8), 0, 0);
+        methodCard.addView(paymentFields);
+        cashInput = amountField("Efectivo que te entregan");
+        transferInput = amountField("Transferencia recibida");
+        extraInput = amountField("Adicional en efectivo (opcional)");
+        renderPaymentFields();
+        page.addView(methodCard);
+
+        addSpace(page, 10);
+        LinearLayout clientCard = card(WHITE);
+        clientCard.addView(text("CLIENTE (OPCIONAL)", 11, true, MUTED));
+        clientPicker = text("＋  Asociar cliente", 14, true, BLUE);
+        clientPicker.setPadding(0, dp(11), 0, dp(5));
+        clientPicker.setOnClickListener(v -> chooseClient());
+        clientCard.addView(clientPicker);
+        page.addView(clientCard);
+
+        addSpace(page, 10);
+        LinearLayout smartCard = card(Color.rgb(235, 241, 255));
+        smartCard.addView(text("3. CALCULADORA INTELIGENTE", 12, true, BLUE));
+        salePreview = text("Ingresá el importe y lo recibido para ver el resultado.", 18, true, NAVY);
+        salePreview.setPadding(0, dp(9), 0, dp(10));
+        smartCard.addView(salePreview);
+        LinearLayout smartButtons = horizontal();
+        smartButtons.addView(smallAction("Completar lo que falta", () -> completeShortage()), new LinearLayout.LayoutParams(0, -2, 1));
+        smartButtons.addView(smallAction("Borrar", () -> clearCharge()), new LinearLayout.LayoutParams(0, -2, 1));
+        smartCard.addView(smartButtons);
+        page.addView(smartCard);
+
+        addSpace(page, 10);
+        LinearLayout exactCard = card(WHITE);
+        exactCard.addView(text("¿QUERÉS DEVOLVER UN VUELTO EXACTO?", 12, true, MUTED));
+        exactCard.addView(text("Ejemplo: si el vuelto sería $3.000 y querés devolver $5.000, calculo cuánto adicional pedir.", 12, false, MUTED));
+        targetChangeInput = amountField("Vuelto que querés entregar (ej. 5.000)");
+        exactCard.addView(targetChangeInput);
+        LinearLayout targets = horizontal();
+        String[] presets = {"1.000", "2.000", "5.000", "10.000"};
+        for (String p : presets) {
+            TextView c = chip(p, () -> { targetChangeInput.setText(p.replace(".", "")); calculateExtraForTarget(); });
+            targets.addView(c, new LinearLayout.LayoutParams(0, dp(36), 1));
+        }
+        exactCard.addView(targets);
+        addButton(exactCard, "CALCULAR CUÁNTO ADICIONAL PEDIR", true, () -> calculateExtraForTarget());
+        page.addView(exactCard);
+
+        addSpace(page, 10);
+        LinearLayout keypadCard = card(WHITE);
+        keypadCard.addView(text("TECLADO RÁPIDO", 11, true, MUTED));
+        keypadCard.addView(text("Tocá el campo que querés completar y usá estos números.", 11, false, MUTED));
+        addKeypad(keypadCard);
+        page.addView(keypadCard);
+
+        addSpace(page, 10);
+        addButton(page, "GUARDAR COBRO", true, () -> saveSale());
+        addButton(page, "VOLVER AL INICIO", false, () -> showTab(TAB_HOME));
+        if (dueInput != null) {
+            activeAmountInput = dueInput;
+            dueInput.setBackground(background(Color.rgb(247, 249, 255), BLUE, 13));
+            watchAmounts();
+        }
+        updateSalePreview();
+    }
+
+    private TextView modeChip(String title, int mode) {
+        TextView t = chip(title, () -> {
+            paymentMode = mode;
+            renderPaymentFields();
+            updateSalePreview();
+        });
+        t.setTag(mode);
+        t.setBackground(background(paymentMode == mode ? BLUE : Color.rgb(245, 247, 251),
+            paymentMode == mode ? BLUE : Color.rgb(229, 234, 242), 12));
+        t.setTextColor(paymentMode == mode ? WHITE : NAVY);
         return t;
     }
-    private TextView label(String s) { return text(s, 13, false); }
-    private void section(String s) {
-        TextView t = text(s, 17, true);
-        t.setPadding(0, 25, 0, 10);
-        root.addView(t);
+
+    private void renderPaymentFields() {
+        if (paymentFields == null) return;
+        paymentFields.removeAllViews();
+        if (paymentMode != MODE_TRANSFER) {
+            addFieldLabel(paymentFields, "EFECTIVO ENTREGADO");
+            paymentFields.addView(cashInput);
+            cashInput.setVisibility(View.VISIBLE);
+        } else cashInput.setVisibility(View.GONE);
+        if (paymentMode != MODE_CASH) {
+            addFieldLabel(paymentFields, "TRANSFERENCIA RECIBIDA");
+            paymentFields.addView(transferInput);
+            transferInput.setVisibility(View.VISIBLE);
+        } else transferInput.setVisibility(View.GONE);
+        if (paymentMode != MODE_TRANSFER) {
+            addFieldLabel(paymentFields, "ADICIONAL EN EFECTIVO (OPCIONAL)");
+            paymentFields.addView(extraInput);
+            extraInput.setVisibility(View.VISIBLE);
+        } else extraInput.setVisibility(View.GONE);
+        // Refresh mode buttons in place.
+        if (paymentFields.getParent() != null) {
+            View parent = (View) paymentFields.getParent();
+            if (parent instanceof LinearLayout) {
+                LinearLayout card = (LinearLayout) parent;
+                if (card.getChildCount() > 1 && card.getChildAt(1) instanceof LinearLayout) {
+                    LinearLayout row = (LinearLayout) card.getChildAt(1);
+                    for (int i = 0; i < row.getChildCount(); i++) {
+                        TextView t = (TextView) row.getChildAt(i);
+                        int m = (Integer) t.getTag();
+                        boolean selected = m == paymentMode;
+                        t.setBackground(background(selected ? BLUE : Color.rgb(245, 247, 251),
+                            selected ? BLUE : Color.rgb(229, 234, 242), 12));
+                        t.setTextColor(selected ? WHITE : NAVY);
+                    }
+                }
+            }
+        }
     }
-    private EditText field(String hint, boolean numeric) {
+
+    private void addFieldLabel(LinearLayout parent, String label) {
+        TextView t = text(label, 10, true, MUTED);
+        t.setPadding(0, dp(6), 0, dp(2));
+        parent.addView(t);
+    }
+
+    private EditText amountField(String hint) {
         EditText e = new EditText(this);
-        e.setSingleLine(true); e.setTextSize(16); e.setHint(hint);
-        e.setPadding(16, 11, 16, 11); e.setBackgroundColor(Color.WHITE);
-        if (numeric) e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.bottomMargin = 9; e.setLayoutParams(p);
+        e.setSingleLine(true);
+        e.setTextSize(19);
+        e.setTextColor(NAVY);
+        e.setHintTextColor(Color.rgb(160, 170, 186));
+        e.setHint(hint);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        e.setPadding(dp(14), dp(11), dp(14), dp(11));
+        e.setBackground(background(Color.rgb(247, 249, 252), Color.rgb(227, 233, 242), 13));
+        e.setShowSoftInputOnFocus(false);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(54));
+        p.bottomMargin = dp(7);
+        e.setLayoutParams(p);
+        e.setOnClickListener(v -> setActiveField(e));
+        e.setOnFocusChangeListener((v, focused) -> { if (focused) setActiveField(e); });
         return e;
     }
-    private Button button(String s) {
-        Button b = new Button(this);
-        b.setText(s); b.setTextSize(14); b.setAllCaps(false);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.bottomMargin = 7; b.setLayoutParams(p);
-        return b;
-    }
-    private Spinner spinner(String[] values) {
-        Spinner s = new Spinner(this);
-        ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
-        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        s.setAdapter(a);
-        return s;
-    }
-    private double number(EditText e) {
-        try { return Double.parseDouble(e.getText().toString().trim().replace(",", ".")); }
-        catch (Exception ex) { return 0; }
-    }
-    private String money(double n) { return "$" + String.format(Locale.getDefault(), "%.2f", n); }
-    private String now() { return new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(new Date()); }
-    private String today() { return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()); }
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
-    private JSONArray readArray(String key) {
-        try { return new JSONArray(prefs.getString(key, "[]")); }
-        catch (Exception e) { return new JSONArray(); }
-    }
-    private void store(String key, JSONArray a) { prefs.edit().putString(key, a.toString()).apply(); }
-    private JSONObject record(String date) throws Exception {
-        JSONObject o = new JSONObject(); o.put("date", now()); o.put("day", today()); return o;
-    }
 
-    private void suggestExtra() {
-        double due = number(dueInput), cash = number(cashInput), transfer = number(transferInput);
-        if (due <= 0 || transfer > due) { toast("Revisá el importe y la transferencia"); return; }
-        String selected = String.valueOf(roundSpinner.getSelectedItem()).replace(".", "");
-        double step = Double.parseDouble(selected);
-        double baseChange = cash - (due - transfer);
-        double extra = baseChange < 0 ? -baseChange : Math.ceil((baseChange - 0.00001) / step) * step - baseChange;
-        if (extra < 0) extra = 0;
-        extraInput.setText(String.format(Locale.US, "%.2f", extra));
-        saleResult.setText("Pedile " + money(extra) + " adicional. Así el vuelto queda en un múltiplo de " + money(step) + ".");
-    }
-
-    private void calculateSale(boolean save) {
-        double due = number(dueInput), cash = number(cashInput), extra = number(extraInput), transfer = number(transferInput);
-        if (due <= 0 || cash < 0 || extra < 0 || transfer < 0 || transfer > due) {
-            saleResult.setText("Revisá los importes ingresados."); return;
+    private void setActiveField(EditText e) {
+        activeAmountInput = e;
+        EditText[] all = {dueInput, cashInput, transferInput, extraInput, targetChangeInput};
+        for (EditText item : all) {
+            if (item != null) item.setBackground(background(Color.rgb(247, 249, 252),
+                item == e ? BLUE : Color.rgb(227, 233, 242), 13));
         }
+    }
+
+    private void watchAmounts() {
+        EditText[] all = {dueInput, cashInput, transferInput, extraInput};
+        for (EditText e : all) {
+            if (e == null || e.getTag() != null) continue;
+            e.setTag("watched");
+            e.addTextChangedListener(new TextWatcher() {
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                public void onTextChanged(CharSequence s, int start, int before, int count) { updateSalePreview(); }
+                public void afterTextChanged(Editable s) {}
+            });
+        }
+    }
+
+    private void addKeypad(LinearLayout parent) {
+        String[][] keys = {{"1","2","3"},{"4","5","6"},{"7","8","9"},{"⌫","0","00"}};
+        for (String[] rowKeys : keys) {
+            LinearLayout row = horizontal();
+            for (String key : rowKeys) {
+                TextView b = text(key, 22, true, key.equals("⌫") ? RED : NAVY);
+                b.setGravity(Gravity.CENTER);
+                b.setBackground(background(Color.rgb(246, 248, 252), Color.rgb(231, 235, 243), 12));
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(49), 1);
+                p.setMargins(dp(3), dp(3), dp(3), dp(3));
+                row.addView(b, p);
+                b.setOnClickListener(v -> pressKey(key));
+            }
+            parent.addView(row);
+        }
+    }
+
+    private void pressKey(String key) {
+        if (activeAmountInput == null) activeAmountInput = dueInput;
+        if (activeAmountInput == null) return;
+        String current = activeAmountInput.getText().toString();
+        if (key.equals("⌫")) {
+            if (!current.isEmpty()) current = current.substring(0, current.length() - 1);
+        } else if (key.equals("00")) {
+            if (current.length() < 10) current += "00";
+        } else if (current.length() < 10) current += key;
+        activeAmountInput.setText(current);
+        activeAmountInput.setSelection(current.length());
+        activeAmountInput.requestFocus();
+    }
+
+    private void updateSalePreview() {
+        if (salePreview == null || dueInput == null) return;
+        double due = value(dueInput);
+        double cash = paymentMode == MODE_TRANSFER ? 0 : value(cashInput);
+        double transfer = paymentMode == MODE_CASH ? 0 : value(transferInput);
+        double extra = paymentMode == MODE_TRANSFER ? 0 : value(extraInput);
+        if (due <= 0) { salePreview.setText("Ingresá el importe que tenés que cobrar."); return; }
+        if (transfer > due) { salePreview.setText("La transferencia supera el importe a cobrar."); salePreview.setTextColor(RED); return; }
         double cashNeeded = due - transfer;
-        double cashTotal = cash + extra;
-        if (cashTotal + 0.0001 < cashNeeded) {
-            saleResult.setText("FALTAN " + money(cashNeeded - cashTotal) + "\nEfectivo + transferencia: " + money(cashTotal + transfer));
+        double receivedCash = cash + extra;
+        double shortBy = cashNeeded - receivedCash;
+        if (shortBy > 0.0001) {
+            salePreview.setText("FALTAN " + money(shortBy) + "\nRecibido en total: " + money(cash + transfer + extra));
+            salePreview.setTextColor(RED);
+        } else {
+            double change = receivedCash - cashNeeded;
+            salePreview.setText("VUELTO PARA ENTREGAR\n" + money(change) +
+                "\nEfectivo neto: " + money(cashNeeded) + "  ·  Transferencia: " + money(transfer));
+            salePreview.setTextColor(GREEN);
+        }
+    }
+
+    private void completeShortage() {
+        double due = value(dueInput);
+        if (due <= 0) { toast("Primero ingresá cuánto tenés que cobrar."); return; }
+        if (paymentMode == MODE_TRANSFER) { paymentMode = MODE_MIXED; renderPaymentFields(); }
+        double shortage = due - value(transferInput) - value(cashInput) - value(extraInput);
+        if (shortage <= 0) { toast("No falta dinero. Ya podés guardar el cobro."); return; }
+        extraInput.setText(String.valueOf((long)Math.ceil(shortage)));
+        setActiveField(extraInput);
+        updateSalePreview();
+        toast("Pedile " + money(shortage) + " adicional.");
+    }
+
+    private void calculateExtraForTarget() {
+        if (dueInput == null || targetChangeInput == null) return;
+        double due = value(dueInput);
+        double wanted = value(targetChangeInput);
+        if (due <= 0 || targetChangeInput.getText().toString().trim().isEmpty()) {
+            toast("Ingresá primero el importe y el vuelto que querés entregar."); return;
+        }
+        if (paymentMode == MODE_TRANSFER) { paymentMode = MODE_MIXED; renderPaymentFields(); }
+        double transfer = paymentMode == MODE_CASH ? 0 : value(transferInput);
+        double cash = paymentMode == MODE_TRANSFER ? 0 : value(cashInput);
+        double baseChange = cash - (due - transfer);
+        double extraNeeded = wanted - baseChange;
+        if (extraNeeded < -0.0001) {
+            toast("Con lo que te entregaron, el vuelto ya supera ese importe. Elegí un vuelto mayor.");
             return;
         }
-        double change = cashTotal - cashNeeded;
-        double cashNet = cashTotal - change;
-        saleResult.setText("VUELTO: " + money(change) + "\nEfectivo neto en caja: " + money(cashNet) + "\nTransferencia: " + money(transfer));
-        if (!save) return;
+        extraInput.setText(String.valueOf((long)Math.ceil(extraNeeded)));
+        setActiveField(extraInput);
+        updateSalePreview();
+        toast("Pedile " + money(extraNeeded) + " adicional y devolvé " + money(wanted) + ".");
+    }
+
+    private void clearCharge() {
+        if (dueInput != null) dueInput.setText("");
+        if (cashInput != null) cashInput.setText("");
+        if (transferInput != null) transferInput.setText("");
+        if (extraInput != null) extraInput.setText("");
+        if (targetChangeInput != null) targetChangeInput.setText("");
+        selectedClient = "";
+        if (clientPicker != null) clientPicker.setText("＋  Asociar cliente");
+        setActiveField(dueInput);
+        updateSalePreview();
+    }
+
+    private void saveSale() {
+        double due = value(dueInput);
+        double cash = paymentMode == MODE_TRANSFER ? 0 : value(cashInput);
+        double transfer = paymentMode == MODE_CASH ? 0 : value(transferInput);
+        double extra = paymentMode == MODE_TRANSFER ? 0 : value(extraInput);
+        if (due <= 0) { toast("Ingresá un importe válido."); return; }
+        if (transfer > due) { toast("La transferencia no puede superar el total."); return; }
+        double cashNeeded = due - transfer;
+        double change = cash + extra - cashNeeded;
+        if (change < -0.0001) { toast("Todavía falta " + money(-change) + "."); return; }
         try {
-            JSONObject o = record(now());
+            JSONObject o = newRecord();
             o.put("due", due); o.put("cash", cash); o.put("extra", extra);
-            o.put("transfer", transfer); o.put("change", change);
-            o.put("cashNet", cashNet);
-            String client = clientSpinner == null || clientSpinner.getSelectedItem() == null ? "" : String.valueOf(clientSpinner.getSelectedItem());
-            o.put("client", client.equals("Sin cliente") ? "" : client);
+            o.put("transfer", transfer); o.put("change", Math.max(0, change));
+            o.put("cashNet", cashNeeded); o.put("client", selectedClient);
+            o.put("method", paymentMode == MODE_CASH ? "Efectivo" : paymentMode == MODE_TRANSFER ? "Transferencia" : "Mixto");
             history.put(o); store("history", history);
-            dueInput.setText(""); cashInput.setText(""); extraInput.setText(""); transferInput.setText("");
-            renderHistory(); refreshSummary();
-            saleResult.setText("Cobro guardado. Vuelto: " + money(change));
-            toast("Cobro guardado");
-        } catch (Exception e) { toast("No se pudo guardar el cobro"); }
+            String receipt = "Cobro guardado\nTotal: " + money(due) + "\nVuelto: " + money(Math.max(0, change));
+            clearCharge();
+            new AlertDialog.Builder(this).setTitle("¡Cobro registrado!").setMessage(receipt)
+                .setPositiveButton("Listo", (d,w) -> showTab(TAB_HOME)).setNeutralButton("Otro cobro", (d,w) -> showTab(TAB_CHARGE)).show();
+        } catch (Exception e) { toast("No se pudo guardar el cobro."); }
     }
 
-    private void renderHistory() {
-        if (historyBox == null) return;
-        historyBox.removeAllViews();
-        if (history.length() == 0) { historyBox.addView(label("Todavía no hay cobros.")); return; }
-        for (int i = history.length() - 1; i >= 0; i--) {
-            JSONObject o = history.optJSONObject(i); if (o == null) continue;
-            final int index = i;
-            String line = o.optString("date") + " · Cobro " + money(o.optDouble("due")) +
-                " · Efectivo " + money(o.optDouble("cashNet")) +
-                " · Transfer. " + money(o.optDouble("transfer")) +
-                " · Vuelto " + money(o.optDouble("change"));
-            LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView t = text(line, 13, false); row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-            Button del = new Button(this); del.setText("Borrar"); del.setOnClickListener(v -> confirmDelete("¿Borrar este cobro del historial?", () -> {
-                history = removeAt(history, index); store("history", history); renderHistory(); refreshSummary();
-            }));
-            row.addView(del); historyBox.addView(row);
-        }
-    }
-
-    private void renderClientSpinner() {
-        if (clientSpinner == null) return;
-        ArrayList<String> names = new ArrayList<>(); names.add("Sin cliente");
+    private void chooseClient() {
+        ArrayList<String> names = new ArrayList<>();
+        names.add("Sin cliente");
         for (int i = 0; i < clients.length(); i++) {
             JSONObject c = clients.optJSONObject(i);
             if (c != null) names.add(c.optString("name"));
         }
-        ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, names);
-        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        clientSpinner.setAdapter(a);
+        new AlertDialog.Builder(this).setTitle("Asociar cliente")
+            .setItems(names.toArray(new String[0]), (d, which) -> {
+                selectedClient = which == 0 ? "" : names.get(which);
+                clientPicker.setText(selectedClient.isEmpty() ? "＋  Asociar cliente" : "♙  " + selectedClient);
+            }).show();
     }
-    private void addClient() {
-        String name = clientNameInput.getText().toString().trim();
-        if (name.isEmpty()) { clientNameInput.setError("Ingresá un nombre"); return; }
-        try {
-            JSONObject c = record(now()); c.put("name", name); c.put("phone", clientPhoneInput.getText().toString().trim());
-            clients.put(c); store("clients", clients);
-            clientNameInput.setText(""); clientPhoneInput.setText("");
-            renderClients(); renderClientSpinner(); toast("Cliente agregado");
-        } catch (Exception e) { toast("No se pudo agregar"); }
+
+    // ---------- ACTIVITY / MOVEMENTS ----------
+    private void buildActivity() {
+        addTop("Actividad", "Todo lo que entra y sale de tu caja.");
+        double[] s = todaySummary();
+        LinearLayout summary = card(NAVY);
+        summary.addView(text("MOVIMIENTOS DE HOY", 11, true, Color.rgb(195, 210, 236)));
+        summary.addView(text("Efectivo esperado  " + money(s[8]), 22, true, WHITE));
+        summary.addView(text("Transferencias netas  " + money(s[9]), 14, true, Color.rgb(195, 210, 236)));
+        page.addView(summary);
+        addSpace(page, 12);
+        LinearLayout actions = horizontal();
+        actions.addView(smallAction("＋  Nuevo gasto", () -> showExpenseDialog()), new LinearLayout.LayoutParams(0, dp(43), 1));
+        actions.addView(smallAction("⇢  Nueva entrega", () -> showHandoffDialog()), new LinearLayout.LayoutParams(0, dp(43), 1));
+        page.addView(actions);
+        addSpace(page, 12);
+
+        LinearLayout filters = horizontal();
+        String[] names = {"Cobros", "Gastos", "Entregas", "Cierres"};
+        for (int i = 0; i < names.length; i++) {
+            final int f = i;
+            TextView b = chip(names[i], () -> { activityFilter = f; showTab(TAB_ACTIVITY); });
+            boolean active = activityFilter == i;
+            b.setBackground(background(active ? BLUE : WHITE, active ? BLUE : Color.rgb(228, 233, 242), 12));
+            b.setTextColor(active ? WHITE : NAVY);
+            filters.addView(b, new LinearLayout.LayoutParams(0, dp(40), 1));
+        }
+        page.addView(filters);
+        addSpace(page, 8);
+        LinearLayout list = card(WHITE);
+        if (activityFilter == 0) {
+            list.addView(text("Historial de cobros", 15, true, NAVY));
+            if (history.length() == 0) list.addView(text("Todavía no registraste cobros.", 13, false, MUTED));
+            for (int i = history.length() - 1; i >= 0; i--) {
+                JSONObject o = history.optJSONObject(i);
+                if (o != null) addHistoryLine(list, o, true);
+            }
+        } else if (activityFilter == 1) {
+            list.addView(text("Gastos registrados", 15, true, NAVY));
+            if (expenses.length() == 0) list.addView(text("Todavía no registraste gastos.", 13, false, MUTED));
+            for (int i = expenses.length() - 1; i >= 0; i--) {
+                JSONObject o = expenses.optJSONObject(i);
+                if (o != null) addDeletableLine(list, o.optString("date") + "\n" + o.optString("desc") + " · " + money(o.optDouble("amount")) + " · " + o.optString("method"), () -> {
+                    expenses = removeAt(expenses, i); store("expenses", expenses); showTab(TAB_ACTIVITY);
+                });
+            }
+        } else if (activityFilter == 2) {
+            list.addView(text("Entregas a kiosquera", 15, true, NAVY));
+            if (handoffs.length() == 0) list.addView(text("Todavía no registraste entregas.", 13, false, MUTED));
+            for (int i = handoffs.length() - 1; i >= 0; i--) {
+                JSONObject o = handoffs.optJSONObject(i);
+                if (o != null) addDeletableLine(list, o.optString("date") + "\n" + money(o.optDouble("amount")) + " · " + o.optString("method", "Efectivo") + " · " + o.optString("note"), () -> {
+                    handoffs = removeAt(handoffs, i); store("handoffs", handoffs); showTab(TAB_ACTIVITY);
+                });
+            }
+        } else {
+            list.addView(text("Cierres de caja", 15, true, NAVY));
+            if (closures.length() == 0) list.addView(text("Todavía no hay cierres.", 13, false, MUTED));
+            for (int i = closures.length() - 1; i >= 0; i--) {
+                JSONObject o = closures.optJSONObject(i);
+                if (o != null) list.addView(text(o.optString("date") + "\nEsperado: " + money(o.optDouble("expected")) +
+                    " · Contado: " + money(o.optDouble("counted")) + " · Diferencia: " + money(o.optDouble("difference")), 13, false, NAVY));
+            }
+        }
+        page.addView(list);
     }
-    private void renderClients() {
-        if (clientsBox == null) return;
-        clientsBox.removeAllViews();
-        if (clients.length() == 0) { clientsBox.addView(label("Todavía no hay clientes.")); return; }
+
+    private void showExpenseDialog() {
+        LinearLayout form = dialogForm();
+        EditText desc = dialogInput("¿En qué gastaste?", false);
+        EditText amount = dialogInput("Importe", true);
+        Spinner method = dialogSpinner(new String[]{"Efectivo", "Transferencia"});
+        form.addView(desc); form.addView(amount); form.addView(method);
+        new AlertDialog.Builder(this).setTitle("Registrar gasto").setView(form)
+            .setNegativeButton("Cancelar", null).setPositiveButton("Guardar gasto", (d,w) -> {
+                String detail = desc.getText().toString().trim();
+                double value = value(amount);
+                if (detail.isEmpty() || value <= 0) { toast("Completá descripción e importe."); return; }
+                try {
+                    JSONObject o = newRecord(); o.put("desc", detail); o.put("amount", value);
+                    o.put("method", String.valueOf(method.getSelectedItem()));
+                    expenses.put(o); store("expenses", expenses); showTab(TAB_ACTIVITY);
+                    toast("Gasto registrado.");
+                } catch (Exception e) { toast("No se pudo guardar."); }
+            }).show();
+    }
+
+    private void showHandoffDialog() {
+        LinearLayout form = dialogForm();
+        EditText amount = dialogInput("Importe que entregás", true);
+        EditText note = dialogInput("Detalle o motivo (opcional)", false);
+        Spinner method = dialogSpinner(new String[]{"Efectivo", "Transferencia"});
+        form.addView(amount); form.addView(note); form.addView(method);
+        new AlertDialog.Builder(this).setTitle("Registrar entrega").setView(form)
+            .setNegativeButton("Cancelar", null).setPositiveButton("Guardar entrega", (d,w) -> {
+                double value = value(amount);
+                if (value <= 0) { toast("Ingresá un importe válido."); return; }
+                try {
+                    JSONObject o = newRecord(); o.put("amount", value); o.put("note", note.getText().toString().trim());
+                    o.put("method", String.valueOf(method.getSelectedItem()));
+                    handoffs.put(o); store("handoffs", handoffs); showTab(TAB_ACTIVITY);
+                    toast("Entrega registrada.");
+                } catch (Exception e) { toast("No se pudo guardar."); }
+            }).show();
+    }
+
+    private void addHistoryLine(LinearLayout parent, JSONObject o, boolean deletable) {
+        String line = o.optString("date") + "\n" + money(o.optDouble("due")) +
+            "  ·  Efectivo " + money(o.optDouble("cashNet")) +
+            "  ·  Transf. " + money(o.optDouble("transfer")) +
+            "  ·  Vuelto " + money(o.optDouble("change"));
+        if (!o.optString("client").isEmpty()) line += "\nCliente: " + o.optString("client");
+        if (deletable) addDeletableLine(parent, line, () -> {
+            int index = historyIndex(o);
+            if (index >= 0) { history = removeAt(history, index); store("history", history); showTab(TAB_ACTIVITY); }
+        });
+        else parent.addView(text(line, 13, false, NAVY));
+        addDivider(parent);
+    }
+
+    private int historyIndex(JSONObject target) {
+        for (int i = 0; i < history.length(); i++) if (history.opt(i) == target) return i;
+        return -1;
+    }
+
+    private void addDeletableLine(LinearLayout parent, String content, Runnable delete) {
+        LinearLayout row = horizontal();
+        TextView t = text(content, 13, false, NAVY);
+        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView del = text("Borrar", 11, true, RED);
+        del.setGravity(Gravity.CENTER);
+        del.setPadding(dp(8), dp(7), dp(8), dp(7));
+        del.setBackground(background(Color.rgb(255, 242, 242), 0, 9));
+        del.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage("¿Querés borrar este movimiento?")
+            .setNegativeButton("Cancelar", null).setPositiveButton("Borrar", (d,w) -> delete.run()).show());
+        row.addView(del);
+        parent.addView(row);
+        addDivider(parent);
+    }
+
+    // ---------- CLIENTS ----------
+    private void buildClients() {
+        addTop("Clientes", "Una agenda simple para tus cobros.");
+        addButton(page, "＋  AGREGAR CLIENTE", true, () -> showClientDialog());
+        addSpace(page, 10);
+        if (clients.length() == 0) {
+            LinearLayout empty = card(WHITE);
+            empty.addView(text("Todavía no hay clientes.", 16, true, NAVY));
+            empty.addView(text("Agregá un nombre y, si querés, un teléfono. Después podés asociarlo al cobrar.", 13, false, MUTED));
+            page.addView(empty);
+            return;
+        }
         for (int i = 0; i < clients.length(); i++) {
-            JSONObject c = clients.optJSONObject(i); if (c == null) continue;
+            JSONObject c = clients.optJSONObject(i);
+            if (c == null) continue;
             final int index = i;
-            LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView t = text(c.optString("name") + (c.optString("phone").isEmpty() ? "" : " · " + c.optString("phone")), 14, false);
-            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-            Button del = new Button(this); del.setText("Borrar");
-            del.setOnClickListener(v -> confirmDelete("¿Borrar este cliente? Los cobros guardados no se modifican.", () -> {
-                clients = removeAt(clients, index); store("clients", clients); renderClients(); renderClientSpinner();
-            }));
-            row.addView(del); clientsBox.addView(row);
+            LinearLayout box = card(WHITE);
+            LinearLayout row = horizontal();
+            LinearLayout details = new LinearLayout(this);
+            details.setOrientation(LinearLayout.VERTICAL);
+            details.addView(text(c.optString("name"), 16, true, NAVY));
+            if (!c.optString("phone").isEmpty()) details.addView(text(c.optString("phone"), 12, false, MUTED));
+            int count = 0; double total = 0;
+            for (int j = 0; j < history.length(); j++) {
+                JSONObject sale = history.optJSONObject(j);
+                if (sale != null && c.optString("name").equals(sale.optString("client"))) {
+                    count++; total += sale.optDouble("due");
+                }
+            }
+            details.addView(text(count + " cobros · Total " + money(total), 11, false, GREEN));
+            row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView del = text("Eliminar", 11, true, RED);
+            del.setGravity(Gravity.CENTER);
+            del.setPadding(dp(8), dp(6), dp(8), dp(6));
+            del.setBackground(background(Color.rgb(255, 243, 243), 0, 9));
+            del.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage("¿Eliminar este cliente? Los cobros anteriores se conservan.")
+                .setNegativeButton("Cancelar", null).setPositiveButton("Eliminar", (d,w) -> {
+                    clients = removeAt(clients, index); store("clients", clients); showTab(TAB_CLIENTS);
+                }).show());
+            row.addView(del);
+            box.addView(row);
+            page.addView(box);
         }
     }
 
-    private void addExpense() {
-        String desc = expenseDescInput.getText().toString().trim();
-        double amount = number(expenseAmountInput);
-        if (desc.isEmpty() || amount <= 0) { toast("Completá descripción e importe del gasto"); return; }
-        try {
-            JSONObject o = record(now()); o.put("desc", desc); o.put("amount", amount);
-            o.put("method", String.valueOf(expenseMethodSpinner.getSelectedItem()));
-            expenses.put(o); store("expenses", expenses);
-            expenseDescInput.setText(""); expenseAmountInput.setText("");
-            renderExpenses(); refreshSummary(); toast("Gasto registrado");
-        } catch (Exception e) { toast("No se pudo guardar el gasto"); }
-    }
-    private void renderExpenses() {
-        if (expensesBox == null) return;
-        expensesBox.removeAllViews();
-        if (expenses.length() == 0) { expensesBox.addView(label("Todavía no hay gastos registrados.")); return; }
-        for (int i = expenses.length() - 1; i >= 0; i--) {
-            JSONObject o = expenses.optJSONObject(i); if (o == null) continue;
-            final int index = i;
-            LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView t = text(o.optString("date") + " · " + o.optString("desc") + " · " + money(o.optDouble("amount")) + " (" + o.optString("method") + ")", 13, false);
-            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-            Button del = new Button(this); del.setText("Borrar");
-            del.setOnClickListener(v -> confirmDelete("¿Borrar este gasto?", () -> {
-                expenses = removeAt(expenses, index); store("expenses", expenses); renderExpenses(); refreshSummary();
-            }));
-            row.addView(del); expensesBox.addView(row);
-        }
+    private void showClientDialog() {
+        LinearLayout form = dialogForm();
+        EditText name = dialogInput("Nombre del cliente", false);
+        EditText phone = dialogInput("Teléfono (opcional)", true);
+        form.addView(name); form.addView(phone);
+        new AlertDialog.Builder(this).setTitle("Nuevo cliente").setView(form)
+            .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", (d,w) -> {
+                String n = name.getText().toString().trim();
+                if (n.isEmpty()) { toast("Ingresá un nombre."); return; }
+                try {
+                    JSONObject c = newRecord(); c.put("name", n); c.put("phone", phone.getText().toString().trim());
+                    clients.put(c); store("clients", clients); showTab(TAB_CLIENTS); toast("Cliente agregado.");
+                } catch (Exception e) { toast("No se pudo guardar."); }
+            }).show();
     }
 
-    private void addHandoff() {
-        double amount = number(handoffAmountInput);
-        if (amount <= 0) { toast("Ingresá un importe válido"); return; }
-        try {
-            JSONObject o = record(now()); o.put("amount", amount); o.put("note", handoffNoteInput.getText().toString().trim());
-            handoffs.put(o); store("handoffs", handoffs);
-            handoffAmountInput.setText(""); handoffNoteInput.setText("");
-            renderHandoffs(); refreshSummary(); toast("Entrega registrada");
-        } catch (Exception e) { toast("No se pudo registrar la entrega"); }
-    }
-    private void renderHandoffs() {
-        if (handoffsBox == null) return;
-        handoffsBox.removeAllViews();
-        if (handoffs.length() == 0) { handoffsBox.addView(label("Todavía no hay entregas registradas.")); return; }
-        for (int i = handoffs.length() - 1; i >= 0; i--) {
-            JSONObject o = handoffs.optJSONObject(i); if (o == null) continue;
-            final int index = i;
-            LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView t = text(o.optString("date") + " · " + money(o.optDouble("amount")) + " · " + o.optString("note"), 13, false);
-            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-            Button del = new Button(this); del.setText("Borrar");
-            del.setOnClickListener(v -> confirmDelete("¿Anular esta entrega registrada?", () -> {
-                handoffs = removeAt(handoffs, index); store("handoffs", handoffs); renderHandoffs(); refreshSummary();
-            }));
-            row.addView(del); handoffsBox.addView(row);
-        }
-    }
-
-    private void addNote() {
-        String s = noteInput.getText().toString().trim();
-        if (s.isEmpty()) { noteInput.setError("Escribí una nota"); return; }
-        try {
-            JSONObject o = record(now()); o.put("text", s); o.put("done", false);
-            notes.put(o); store("notes", notes); noteInput.setText(""); renderNotes(); toast("Nota guardada");
-        } catch (Exception e) { toast("No se pudo guardar la nota"); }
-    }
-    private void renderNotes() {
-        if (notesBox == null) return;
-        notesBox.removeAllViews();
-        if (notes.length() == 0) { notesBox.addView(label("No hay notas pendientes.")); return; }
+    // ---------- MORE: NOTES, CASH CLOSE, EXPORT, PIN ----------
+    private void buildMore() {
+        addTop("Herramientas", "Notas, cierre, informes y seguridad.");
+        LinearLayout notesCard = card(WHITE);
+        notesCard.addView(text("ANOTAR FÁCIL", 14, true, NAVY));
+        notesCard.addView(text("Una nota rápida, sin vueltas.", 12, false, MUTED));
+        EditText note = dialogStyleInput("Escribí una nota…", false);
+        notesCard.addView(note);
+        addButton(notesCard, "＋  GUARDAR NOTA", true, () -> {
+            String value = note.getText().toString().trim();
+            if (value.isEmpty()) { note.setError("Escribí una nota"); return; }
+            try {
+                JSONObject o = newRecord(); o.put("text", value); o.put("done", false);
+                notes.put(o); store("notes", notes); note.setText(""); showTab(TAB_MORE); toast("Nota guardada.");
+            } catch (Exception e) { toast("No se pudo guardar."); }
+        });
+        if (notes.length() == 0) notesCard.addView(text("No tenés notas guardadas.", 12, false, MUTED));
         for (int i = 0; i < notes.length(); i++) {
             JSONObject o = notes.optJSONObject(i); if (o == null) continue;
             final int index = i;
-            LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout row = horizontal();
             CheckBox cb = new CheckBox(this);
             cb.setText(o.optString("text") + "\n" + o.optString("date"));
-            cb.setTextSize(14); cb.setChecked(o.optBoolean("done"));
+            cb.setTextColor(NAVY); cb.setTextSize(12); cb.setChecked(o.optBoolean("done"));
             cb.setOnCheckedChangeListener((v, checked) -> {
                 try { notes.optJSONObject(index).put("done", checked); store("notes", notes); } catch (Exception ignored) {}
             });
             row.addView(cb, new LinearLayout.LayoutParams(0, -2, 1));
-            Button edit = new Button(this); edit.setText("Editar");
+            TextView edit = text("Editar", 11, true, BLUE);
+            edit.setPadding(dp(7), dp(8), dp(7), dp(8));
             edit.setOnClickListener(v -> editNote(index));
             row.addView(edit);
-            Button del = new Button(this); del.setText("Borrar");
-            del.setOnClickListener(v -> confirmDelete("¿Borrar esta nota?", () -> {
-                notes = removeAt(notes, index); store("notes", notes); renderNotes();
-            }));
-            row.addView(del); notesBox.addView(row);
+            TextView del = text("×", 18, true, RED);
+            del.setPadding(dp(10), dp(5), dp(10), dp(5));
+            del.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage("¿Borrar esta nota?")
+                .setNegativeButton("Cancelar", null).setPositiveButton("Borrar", (d,w) -> {
+                    notes = removeAt(notes, index); store("notes", notes); showTab(TAB_MORE);
+                }).show());
+            row.addView(del);
+            notesCard.addView(row);
+            addDivider(notesCard);
         }
+        page.addView(notesCard);
+
+        addSpace(page, 10);
+        LinearLayout cashCard = card(WHITE);
+        cashCard.addView(text("CIERRE DE CAJA", 14, true, NAVY));
+        double[] s = todaySummary();
+        cashCard.addView(text("Efectivo esperado: " + money(s[8]), 20, true, GREEN));
+        cashCard.addView(text("Transferencias netas: " + money(s[9]), 13, false, MUTED));
+        EditText opening = dialogStyleInput("Efectivo inicial del día", true);
+        opening.setText(String.valueOf(openingCash()));
+        cashCard.addView(opening);
+        addButton(cashCard, "GUARDAR EFECTIVO INICIAL", false, () -> {
+            prefs.edit().putString("opening_cash_day", today()).putString("opening_cash", String.valueOf(value(opening))).apply();
+            toast("Efectivo inicial guardado."); showTab(TAB_MORE);
+        });
+        EditText counted = dialogStyleInput("Efectivo contado al final del día", true);
+        cashCard.addView(counted);
+        addButton(cashCard, "CERRAR CAJA DEL DÍA", true, () -> closeCash(counted));
+        page.addView(cashCard);
+
+        addSpace(page, 10);
+        LinearLayout exportCard = card(WHITE);
+        exportCard.addView(text("INFORMES Y EXPORTACIÓN", 14, true, NAVY));
+        exportCard.addView(text("Guardá tus movimientos para abrirlos en Excel o compartir el cierre en PDF.", 12, false, MUTED));
+        addButton(exportCard, "EXPORTAR TODO A EXCEL (CSV)", false, () -> exportCsv());
+        addButton(exportCard, "EXPORTAR RESUMEN A PDF", false, () -> exportPdf());
+        page.addView(exportCard);
+
+        addSpace(page, 10);
+        LinearLayout security = card(WHITE);
+        security.addView(text("SEGURIDAD", 14, true, NAVY));
+        security.addView(text(prefs.getString("pin_hash", "").isEmpty() ? "No tenés PIN configurado." : "La app está protegida con PIN.", 12, false, MUTED));
+        EditText pin = dialogStyleInput("PIN numérico de 4 a 8 dígitos", true);
+        security.addView(pin);
+        addButton(security, "GUARDAR / CAMBIAR PIN", true, () -> {
+            String value = pin.getText().toString().trim();
+            if (!value.matches("[0-9]{4,8}")) { pin.setError("Usá entre 4 y 8 números."); return; }
+            prefs.edit().putString("pin_hash", hash(value)).apply(); pin.setText("");
+            toast("PIN configurado."); showTab(TAB_MORE);
+        });
+        addButton(security, "QUITAR PIN", false, () -> new AlertDialog.Builder(this)
+            .setMessage("La aplicación dejará de pedir PIN al abrir.")
+            .setNegativeButton("Cancelar", null).setPositiveButton("Quitar", (d,w) -> {
+                prefs.edit().remove("pin_hash").apply(); showTab(TAB_MORE); toast("PIN quitado.");
+            }).show());
+        page.addView(security);
+
+        addSpace(page, 10);
+        page.addView(text("Tus datos se guardan en este celular y la aplicación funciona sin internet.", 11, false, MUTED));
     }
+
     private void editNote(int index) {
-        JSONObject item = notes.optJSONObject(index); if (item == null) return;
-        EditText input = new EditText(this); input.setText(item.optString("text"));
+        JSONObject item = notes.optJSONObject(index);
+        if (item == null) return;
+        EditText input = dialogInput("Texto de la nota", false);
+        input.setText(item.optString("text"));
         new AlertDialog.Builder(this).setTitle("Editar nota").setView(input)
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Guardar", (d, w) -> {
-                String updated = input.getText().toString().trim();
-                if (updated.isEmpty()) { toast("La nota no puede quedar vacía"); return; }
-                try { item.put("text", updated); item.put("edited", now()); store("notes", notes); renderNotes(); }
-                catch (Exception e) { toast("No se pudo editar"); }
+            .setNegativeButton("Cancelar", null).setPositiveButton("Guardar", (d,w) -> {
+                String value = input.getText().toString().trim();
+                if (value.isEmpty()) { toast("La nota no puede quedar vacía."); return; }
+                try { item.put("text", value); item.put("edited", now()); store("notes", notes); showTab(TAB_MORE); }
+                catch (Exception e) { toast("No se pudo editar."); }
             }).show();
     }
 
-    private void refreshSummary() {
-        if (summaryBox == null) return;
-        summaryBox.removeAllViews();
-        double cashGross = 0, cashChange = 0, cashNet = 0, transferSales = 0;
-        double expenseCash = 0, expenseTransfer = 0, delivered = 0;
+    private void closeCash(EditText countedInput) {
+        if (countedInput.getText().toString().trim().isEmpty()) {
+            countedInput.setError("Ingresá cuánto efectivo contaste."); return;
+        }
+        double[] s = todaySummary();
+        double counted = value(countedInput), expected = s[8];
+        try {
+            JSONObject o = newRecord(); o.put("expected", expected); o.put("counted", counted);
+            o.put("difference", counted - expected);
+            closures.put(o); store("closures", closures);
+            new AlertDialog.Builder(this).setTitle("Cierre guardado")
+                .setMessage("Esperado: " + money(expected) + "\nContado: " + money(counted) +
+                    "\nDiferencia: " + money(counted - expected))
+                .setPositiveButton("Listo", (d,w) -> showTab(TAB_HOME)).show();
+        } catch (Exception e) { toast("No se pudo guardar el cierre."); }
+    }
+
+    // ---------- DAILY TOTALS ----------
+    // [cashGross, change, cashNet, transferSales, cashExpenses, transferExpenses,
+    //  cashHandoffs, transferHandoffs, expectedCash, transferBalance, totalSales]
+    private double[] todaySummary() {
+        double[] s = new double[11];
         String day = today();
         for (int i = 0; i < history.length(); i++) {
             JSONObject o = history.optJSONObject(i);
             if (o != null && day.equals(o.optString("day"))) {
-                cashGross += o.optDouble("cash") + o.optDouble("extra");
-                cashChange += o.optDouble("change");
-                cashNet += o.optDouble("cashNet");
-                transferSales += o.optDouble("transfer");
+                s[0] += o.optDouble("cash") + o.optDouble("extra");
+                s[1] += o.optDouble("change");
+                s[2] += o.optDouble("cashNet", o.optDouble("cash") + o.optDouble("extra") - o.optDouble("change"));
+                s[3] += o.optDouble("transfer");
+                s[10] += o.optDouble("due");
             }
         }
         for (int i = 0; i < expenses.length(); i++) {
             JSONObject o = expenses.optJSONObject(i);
             if (o != null && day.equals(o.optString("day"))) {
-                if (o.optString("method").equals("Transferencia")) expenseTransfer += o.optDouble("amount");
-                else expenseCash += o.optDouble("amount");
+                if ("Transferencia".equals(o.optString("method"))) s[5] += o.optDouble("amount");
+                else s[4] += o.optDouble("amount");
             }
         }
         for (int i = 0; i < handoffs.length(); i++) {
             JSONObject o = handoffs.optJSONObject(i);
-            if (o != null && day.equals(o.optString("day"))) delivered += o.optDouble("amount");
+            if (o != null && day.equals(o.optString("day"))) {
+                if ("Transferencia".equals(o.optString("method"))) s[7] += o.optDouble("amount");
+                else s[6] += o.optDouble("amount");
+            }
         }
-        double opening = 0;
-        try { opening = Double.parseDouble(prefs.getString("opening_cash", "0")); } catch (Exception ignored) {}
-        double expectedCash = opening + cashNet - expenseCash - delivered;
-        double transferBalance = transferSales - expenseTransfer;
-        summaryBox.addView(text("RESUMEN DE HOY (" + day + ")", 16, true));
-        summaryBox.addView(text("Efectivo recibido: " + money(cashGross), 14, false));
-        summaryBox.addView(text("Vuelto entregado: " + money(cashChange), 14, false));
-        summaryBox.addView(text("Efectivo neto de cobros: " + money(cashNet), 14, false));
-        summaryBox.addView(text("Transferencias recibidas: " + money(transferSales), 14, false));
-        summaryBox.addView(text("Gastos en efectivo: " + money(expenseCash) + " · Gastos por transferencia: " + money(expenseTransfer), 14, false));
-        summaryBox.addView(text("Dinero entregado a kiosquera: " + money(delivered), 14, false));
-        summaryBox.addView(text("EFECTIVO ESPERADO EN CAJA: " + money(expectedCash), 18, true));
-        summaryBox.addView(text("Saldo neto de transferencias: " + money(transferBalance), 14, true));
-        summaryBox.setTag(expectedCash);
-    }
-    private void closeCash() {
-        refreshSummary();
-        double counted = number(actualCashInput);
-        if (actualCashInput.getText().toString().trim().isEmpty()) {
-            actualCashInput.setError("Ingresá cuánto efectivo contaste"); return;
-        }
-        double expected = summaryBox.getTag() instanceof Double ? (Double) summaryBox.getTag() : 0;
-        try {
-            JSONObject o = record(now()); o.put("expected", expected); o.put("counted", counted); o.put("difference", counted - expected);
-            closures.put(o); store("closures", closures);
-            actualCashInput.setText(""); renderClosures();
-            toast("Cierre guardado. Diferencia: " + money(counted - expected));
-        } catch (Exception e) { toast("No se pudo guardar el cierre"); }
-    }
-    private void renderClosures() {
-        if (closuresBox == null) return;
-        closuresBox.removeAllViews();
-        if (closures.length() == 0) { closuresBox.addView(label("Todavía no hay cierres guardados.")); return; }
-        for (int i = closures.length() - 1; i >= 0; i--) {
-            JSONObject o = closures.optJSONObject(i); if (o == null) continue;
-            closuresBox.addView(text(o.optString("date") + " · Esperado " + money(o.optDouble("expected")) +
-                " · Contado " + money(o.optDouble("counted")) + " · Diferencia " + money(o.optDouble("difference")), 13, false));
-        }
+        s[8] = openingCash() + s[2] - s[4] - s[6];
+        s[9] = s[3] - s[5] - s[7];
+        return s;
     }
 
+    private double openingCash() {
+        if (!today().equals(prefs.getString("opening_cash_day", ""))) return 0;
+        try { return Double.parseDouble(prefs.getString("opening_cash", "0")); }
+        catch (Exception e) { return 0; }
+    }
+
+    private void addStat(LinearLayout parent, String title, String value, int color) {
+        LinearLayout row = horizontal();
+        row.setPadding(0, dp(7), 0, dp(7));
+        row.addView(text(title, 13, false, MUTED), new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(text(value, 14, true, color));
+        parent.addView(row);
+    }
+
+    // ---------- EXPORTS ----------
     private void exportCsv() {
         StringBuilder b = new StringBuilder();
         b.append("Tipo;Fecha;Detalle;Importe;Efectivo;Transferencia;Vuelto;Estado\n");
@@ -499,12 +953,12 @@ public class MainActivity extends Activity {
         for (int i = 0; i < expenses.length(); i++) {
             JSONObject o = expenses.optJSONObject(i); if (o == null) continue;
             b.append("Gasto;").append(csv(o.optString("date"))).append(";").append(csv(o.optString("desc"))).append(";")
-                .append(o.optDouble("amount")).append(";").append(o.optString("method")).append(";;;;\n");
+                .append(o.optDouble("amount")).append(";").append(csv(o.optString("method"))).append(";;;;\n");
         }
         for (int i = 0; i < handoffs.length(); i++) {
             JSONObject o = handoffs.optJSONObject(i); if (o == null) continue;
             b.append("Entrega;").append(csv(o.optString("date"))).append(";").append(csv(o.optString("note"))).append(";")
-                .append(o.optDouble("amount")).append(";;;;;\n");
+                .append(o.optDouble("amount")).append(";").append(csv(o.optString("method", "Efectivo"))).append(";;;;\n");
         }
         for (int i = 0; i < clients.length(); i++) {
             JSONObject o = clients.optJSONObject(i); if (o == null) continue;
@@ -523,35 +977,33 @@ public class MainActivity extends Activity {
         }
         beginExport("text/csv", "Caja-Rapida.csv", b.toString());
     }
+
     private String csv(String s) { return "\"" + s.replace("\"", "\"\"").replace("\n", " ") + "\""; }
 
     private void exportPdf() {
-        refreshSummary();
-        double expected = summaryBox.getTag() instanceof Double ? (Double) summaryBox.getTag() : 0;
-        ArrayList<String> lines = new ArrayList<>();
-        lines.add("CAJA RAPIDA - RESUMEN DIARIO");
-        lines.add("Fecha: " + today());
-        lines.add("");
-        lines.add("Efectivo esperado en caja: " + money(expected));
-        lines.add("Detalle de cobros:");
+        double[] s = todaySummary();
+        StringBuilder b = new StringBuilder();
+        b.append("CAJA RAPIDA - RESUMEN DIARIO\nFecha: ").append(today()).append("\n\n");
+        b.append("Ventas: ").append(money(s[10])).append("\n");
+        b.append("Efectivo neto de cobros: ").append(money(s[2])).append("\n");
+        b.append("Vuelto entregado: ").append(money(s[1])).append("\n");
+        b.append("Transferencias: ").append(money(s[3])).append("\n");
+        b.append("Gastos en efectivo: ").append(money(s[4])).append("\n");
+        b.append("Gastos por transferencia: ").append(money(s[5])).append("\n");
+        b.append("Entregas en efectivo: ").append(money(s[6])).append("\n");
+        b.append("Entregas por transferencia: ").append(money(s[7])).append("\n");
+        b.append("Efectivo esperado: ").append(money(s[8])).append("\n");
+        b.append("Transferencias netas: ").append(money(s[9])).append("\n\nDETALLE DE COBROS\n");
         for (int i = 0; i < history.length(); i++) {
             JSONObject o = history.optJSONObject(i);
             if (o != null && today().equals(o.optString("day")))
-                lines.add(o.optString("date") + " Cobro " + money(o.optDouble("due")) + " Efectivo " + money(o.optDouble("cashNet")) + " Transf. " + money(o.optDouble("transfer")));
+                b.append(o.optString("date")).append("  ").append(money(o.optDouble("due")))
+                    .append("  Efectivo ").append(money(o.optDouble("cashNet")))
+                    .append("  Transf. ").append(money(o.optDouble("transfer"))).append("\n");
         }
-        lines.add("Gastos:");
-        for (int i = 0; i < expenses.length(); i++) {
-            JSONObject o = expenses.optJSONObject(i);
-            if (o != null && today().equals(o.optString("day"))) lines.add(o.optString("date") + " " + o.optString("desc") + " " + money(o.optDouble("amount")));
-        }
-        lines.add("Entregas a kiosquera:");
-        for (int i = 0; i < handoffs.length(); i++) {
-            JSONObject o = handoffs.optJSONObject(i);
-            if (o != null && today().equals(o.optString("day"))) lines.add(o.optString("date") + " " + money(o.optDouble("amount")) + " " + o.optString("note"));
-        }
-        StringBuilder b = new StringBuilder(); for (String line : lines) b.append(line).append("\n");
         beginExport("application/pdf", "Caja-Rapida-Resumen.pdf", b.toString());
     }
+
     private void beginExport(String mime, String filename, String data) {
         pendingMime = mime; pendingExport = data;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -560,46 +1012,220 @@ public class MainActivity extends Activity {
         intent.putExtra(Intent.EXTRA_TITLE, filename);
         startActivityForResult(intent, REQ_EXPORT);
     }
+
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQ_EXPORT || resultCode != RESULT_OK || data == null) return;
-        Uri uri = data.getData();
-        if (uri == null) return;
+        Uri uri = data.getData(); if (uri == null) return;
         try (OutputStream out = getContentResolver().openOutputStream(uri)) {
             if (out == null) throw new Exception("No se pudo abrir el archivo");
             if ("application/pdf".equals(pendingMime)) out.write(makePdf(pendingExport));
             else out.write(("\uFEFF" + pendingExport).getBytes("UTF-8"));
-            toast("Informe exportado");
-        } catch (Exception e) { toast("No se pudo exportar el informe"); }
+            toast("Informe exportado.");
+        } catch (Exception e) { toast("No se pudo exportar el informe."); }
     }
+
     private byte[] makePdf(String source) throws Exception {
-        PdfDocument doc = new PdfDocument();
+        android.graphics.pdf.PdfDocument doc = new android.graphics.pdf.PdfDocument();
         Paint paint = new Paint(); paint.setColor(Color.BLACK); paint.setTextSize(11);
         Paint bold = new Paint(paint); bold.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD)); bold.setTextSize(15);
         String[] lines = source.split("\n");
         int pageNo = 1, y = 48;
-        PdfDocument.Page page = doc.startPage(new PdfDocument.PageInfo.Builder(595, 842, pageNo).create());
-        Canvas canvas = page.getCanvas();
+        android.graphics.pdf.PdfDocument.Page pagePdf =
+            doc.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, pageNo).create());
+        Canvas canvas = pagePdf.getCanvas();
         for (String line : lines) {
             if (y > 800) {
-                doc.finishPage(page); pageNo++; page = doc.startPage(new PdfDocument.PageInfo.Builder(595, 842, pageNo).create());
-                canvas = page.getCanvas(); y = 48;
+                doc.finishPage(pagePdf); pageNo++;
+                pagePdf = doc.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, pageNo).create());
+                canvas = pagePdf.getCanvas(); y = 48;
             }
-            canvas.drawText(line.length() > 90 ? line.substring(0, 90) : line, 35, y, y == 48 ? bold : paint);
+            String shown = line.length() > 90 ? line.substring(0, 90) : line;
+            canvas.drawText(shown, 35, y, y == 48 ? bold : paint);
             y += 19;
         }
-        doc.finishPage(page);
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        doc.finishPage(pagePdf);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
         doc.writeTo(out); doc.close(); return out.toByteArray();
     }
 
-    private void setPin() {
-        String pin = pinInput.getText().toString().trim();
-        if (!pin.matches("[0-9]{4,8}")) { pinInput.setError("Usá entre 4 y 8 números"); return; }
-        prefs.edit().putString("pin_hash", hash(pin)).apply();
-        pinInput.setText("");
-        toast("PIN guardado. Se pedirá al abrir la app.");
+    // ---------- GENERAL UI / DATA HELPERS ----------
+    private void addTop(String title, String subtitle) {
+        page.addView(text("CAJA RÁPIDA  ·  " + today(), 10, true, BLUE));
+        page.addView(text(title, 27, true, NAVY));
+        page.addView(text(subtitle, 13, false, MUTED));
+        addSpace(page, 12);
     }
+
+    private LinearLayout card(int color) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(15), dp(14), dp(15), dp(14));
+        box.setBackground(background(color, color == WHITE ? Color.rgb(231, 236, 244) : color, 18));
+        box.setElevation(dp(1));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = dp(8);
+        box.setLayoutParams(p);
+        return box;
+    }
+
+    private LinearLayout horizontal() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    private TextView text(String value, int size, boolean bold, int color) {
+        TextView t = new TextView(this);
+        t.setText(value); t.setTextSize(size); t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(0, dp(3), 0, dp(3));
+        return t;
+    }
+
+    private TextView chip(String value, Runnable action) {
+        TextView t = text(value, 12, true, NAVY);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(8), dp(8), dp(8), dp(8));
+        t.setBackground(background(Color.rgb(245, 247, 251), Color.rgb(229, 234, 242), 12));
+        t.setOnClickListener(v -> action.run());
+        return t;
+    }
+
+    private TextView smallAction(String value, Runnable action) {
+        TextView t = text(value, 12, true, BLUE);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(8), dp(9), dp(8), dp(9));
+        t.setBackground(background(Color.rgb(237, 242, 255), 0, 11));
+        t.setOnClickListener(v -> action.run());
+        return t;
+    }
+
+    private void addButton(LinearLayout parent, String value, boolean primary, Runnable action) {
+        TextView b = text(value, 14, true, primary ? WHITE : NAVY);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(13), dp(13), dp(13), dp(13));
+        b.setBackground(background(primary ? BLUE : Color.rgb(244, 247, 252),
+            primary ? BLUE : Color.rgb(228, 234, 243), 13));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = dp(6); p.bottomMargin = dp(4);
+        parent.addView(b, p);
+        b.setOnClickListener(v -> action.run());
+    }
+
+    private void addActionRow(LinearLayout parent, String icon, String title, String subtitle, Runnable action) {
+        LinearLayout row = horizontal();
+        TextView glyph = text(icon, 20, true, BLUE);
+        glyph.setGravity(Gravity.CENTER);
+        glyph.setBackground(background(Color.rgb(238, 243, 255), 0, 12));
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        gp.rightMargin = dp(10); row.addView(glyph, gp);
+        LinearLayout words = new LinearLayout(this); words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(text(title, 13, true, NAVY)); words.addView(text(subtitle, 11, false, MUTED));
+        row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(text("›", 22, true, MUTED));
+        row.setPadding(0, dp(9), 0, dp(9));
+        row.setOnClickListener(v -> action.run());
+        parent.addView(row); addDivider(parent);
+    }
+
+    private void addDivider(LinearLayout parent) {
+        View line = new View(this);
+        line.setBackgroundColor(Color.rgb(236, 239, 245));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(1));
+        p.topMargin = dp(3); p.bottomMargin = dp(3);
+        parent.addView(line, p);
+    }
+
+    private void addSpace(LinearLayout parent, int size) {
+        View v = new View(this);
+        parent.addView(v, new LinearLayout.LayoutParams(1, dp(size)));
+    }
+
+    private GradientDrawable background(int color, int stroke, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color); d.setCornerRadius(dp(radius));
+        if (stroke != 0) d.setStroke(dp(1), stroke);
+        return d;
+    }
+
+    private LinearLayout dialogForm() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(3));
+        return box;
+    }
+
+    private EditText dialogInput(String hint, boolean numeric) {
+        EditText e = new EditText(this);
+        e.setSingleLine(true); e.setTextSize(16); e.setHint(hint);
+        e.setPadding(dp(13), dp(8), dp(13), dp(8));
+        if (numeric) e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        return e;
+    }
+
+    private EditText dialogStyleInput(String hint, boolean numeric) {
+        EditText e = dialogInput(hint, numeric);
+        e.setBackground(background(Color.rgb(247, 249, 252), Color.rgb(227, 233, 242), 12));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(51));
+        p.bottomMargin = dp(7); e.setLayoutParams(p);
+        return e;
+    }
+
+    private Spinner dialogSpinner(String[] choices) {
+        Spinner s = new Spinner(this);
+        ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, choices);
+        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        s.setAdapter(a);
+        return s;
+    }
+
+    private JSONObject newRecord() throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("date", now()); o.put("day", today());
+        return o;
+    }
+
+    private JSONArray readArray(String key) {
+        try { return new JSONArray(prefs.getString(key, "[]")); }
+        catch (Exception e) { return new JSONArray(); }
+    }
+
+    private void store(String key, JSONArray data) {
+        prefs.edit().putString(key, data.toString()).apply();
+    }
+
+    private JSONArray removeAt(JSONArray source, int index) {
+        JSONArray result = new JSONArray();
+        for (int i = 0; i < source.length(); i++) if (i != index) result.put(source.opt(i));
+        return result;
+    }
+
+    private double value(EditText e) {
+        if (e == null) return 0;
+        try {
+            String raw = e.getText().toString().trim().replace("$", "").replace(" ", "");
+            raw = raw.replace(".", "").replace(",", ".");
+            return raw.isEmpty() ? 0 : Double.parseDouble(raw);
+        } catch (Exception ex) { return 0; }
+    }
+
+    private String money(double amount) {
+        NumberFormat f = NumberFormat.getIntegerInstance(new Locale("es", "AR"));
+        f.setMaximumFractionDigits(0);
+        return "$" + f.format(Math.round(amount));
+    }
+
+    private String today() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+    }
+
+    private String now() {
+        return new SimpleDateFormat("dd/MM/yyyy HH:mm", new Locale("es", "AR")).format(new Date());
+    }
+
     private String hash(String value) {
         try {
             byte[] bytes = MessageDigest.getInstance("SHA-256").digest(value.getBytes("UTF-8"));
@@ -608,13 +1234,12 @@ public class MainActivity extends Activity {
             return b.toString();
         } catch (Exception e) { return value; }
     }
-    private JSONArray removeAt(JSONArray source, int index) {
-        JSONArray result = new JSONArray();
-        for (int i = 0; i < source.length(); i++) if (i != index) result.put(source.opt(i));
-        return result;
+
+    private int dp(int value) {
+        return (int)(value * getResources().getDisplayMetrics().density + 0.5f);
     }
-    private void confirmDelete(String message, Runnable action) {
-        new AlertDialog.Builder(this).setMessage(message).setNegativeButton("Cancelar", null)
-            .setPositiveButton("Borrar", (d, w) -> action.run()).show();
+
+    private void toast(String value) {
+        Toast.makeText(this, value, Toast.LENGTH_SHORT).show();
     }
 }
