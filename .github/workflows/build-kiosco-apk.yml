@@ -1,0 +1,55 @@
+name: Construir Caja Rápida Kiosco
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "source/kiosco-source-*.xz.b64"
+      - ".github/scripts/patch_kiosco.py"
+      - ".github/workflows/build-kiosco-apk.yml"
+      - "app/build.gradle"
+      - "app/src/main/AndroidManifest.xml"
+      - "settings.gradle"
+      - "build.gradle"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el proyecto
+        uses: actions/checkout@v4
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+
+      - name: Recuperar el código fuente y aplicar mejoras
+        run: |
+          mkdir -p /tmp/kiosco-source
+          cat source/kiosco-source-*.xz.b64 | tr -d '\n' | base64 -d | xz -dc | tar -xf - -C /tmp/kiosco-source
+          mkdir -p app/src/main/java app/src/main/res
+          cp -R /tmp/kiosco-source/src/com/cajarapida app/src/main/java/
+          cp -R /tmp/kiosco-source/res/drawable app/src/main/res/
+          python3 .github/scripts/patch_kiosco.py
+
+      - name: Compilar APK
+        run: gradle --no-daemon --stacktrace assembleRelease
+
+      - name: Publicar APK sin firmar
+        uses: actions/upload-artifact@v4
+        with:
+          name: Caja-Rapida-Kiosco-9.1-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
