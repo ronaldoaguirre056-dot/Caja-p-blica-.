@@ -4,10 +4,15 @@ android {
     namespace 'com.cajarapida'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.cajarapida'
+        applicationId 'com.cajarapida.kiosco'
         minSdk 23
-        targetSdk 35
-        versionCode 6
-        versionName '3.3'
+        targetSdk 34
+        versionCode 15
+        versionName '9.1'
     }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    buildTypes { release { minifyEnabled false } }
 }
