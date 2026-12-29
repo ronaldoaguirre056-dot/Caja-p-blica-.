@@ -20,15 +20,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
       - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
       - name: Construir APK
-        run: |
-          chmod +x gradlew 2>/dev/null || true
-          if [ -f gradlew ]; then ./gradlew assembleDebug; else
-            mkdir -p "$HOME/.gradle"
-            gradle assembleDebug
-          fi
+        run: gradle --no-daemon assembleDebug
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
