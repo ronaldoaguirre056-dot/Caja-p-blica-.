@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
     private int activityFilter = 0;
     private int paymentMode = MODE_CASH;
     private EditText dueInput, cashInput, transferInput, extraInput, targetChangeInput;
-    private EditText activeAmountInput, orderNameInput, orderPriceInput, orderQtyInput;
+    private EditText activeAmountInput, orderNameInput, orderPriceInput, orderQtyInput, chargeNoteInput;
     private String pendingOrderTotal = "";
     private LinearLayout paymentFields;
     private TextView salePreview, clientPicker;
@@ -463,6 +463,24 @@ public class MainActivity extends Activity {
         page.addView(clientCard);
 
         addSpace(page, 10);
+        LinearLayout noteCard = card(WHITE);
+        noteCard.addView(text("NOTA DEL COBRO (OPCIONAL)", 11, true, MUTED));
+        chargeNoteInput = new EditText(this);
+        chargeNoteInput.setSingleLine(false);
+        chargeNoteInput.setMinLines(2);
+        chargeNoteInput.setMaxLines(4);
+        chargeNoteInput.setTextSize(15);
+        chargeNoteInput.setTextColor(NAVY);
+        chargeNoteInput.setHintTextColor(Color.rgb(160, 170, 186));
+        chargeNoteInput.setHint("Ej. papas, pedido de la tarde, fiado...");
+        chargeNoteInput.setGravity(Gravity.TOP | Gravity.START);
+        chargeNoteInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        chargeNoteInput.setPadding(dp(13), dp(11), dp(13), dp(11));
+        chargeNoteInput.setBackground(background(Color.rgb(247, 249, 252), Color.rgb(227, 233, 242), 12));
+        noteCard.addView(chargeNoteInput, new LinearLayout.LayoutParams(-1, dp(82)));
+        page.addView(noteCard);
+
+        addSpace(page, 10);
         LinearLayout smartCard = card(Color.rgb(235, 241, 255));
         smartCard.addView(text("3. CALCULADORA INTELIGENTE", 12, true, BLUE));
         salePreview = text("Ingresá el importe y lo recibido para ver el resultado.", 18, true, NAVY);
@@ -575,7 +593,6 @@ public class MainActivity extends Activity {
         e.setInputType(InputType.TYPE_CLASS_NUMBER);
         e.setPadding(dp(14), dp(11), dp(14), dp(11));
         e.setBackground(background(Color.rgb(247, 249, 252), Color.rgb(227, 233, 242), 13));
-        e.setShowSoftInputOnFocus(false);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(54));
         p.bottomMargin = dp(7);
         e.setLayoutParams(p);
@@ -699,6 +716,7 @@ public class MainActivity extends Activity {
         if (transferInput != null) transferInput.setText("");
         if (extraInput != null) extraInput.setText("");
         if (targetChangeInput != null) targetChangeInput.setText("");
+        if (chargeNoteInput != null) chargeNoteInput.setText("");
         selectedClient = "";
         if (clientPicker != null) clientPicker.setText("＋  Asociar cliente");
         setActiveField(dueInput);
@@ -720,6 +738,7 @@ public class MainActivity extends Activity {
             o.put("due", due); o.put("cash", cash); o.put("extra", extra);
             o.put("transfer", transfer); o.put("change", Math.max(0, change));
             o.put("cashNet", cashNeeded); o.put("client", selectedClient);
+            if (chargeNoteInput != null) o.put("note", chargeNoteInput.getText().toString().trim());
             o.put("method", paymentMode == MODE_CASH ? "Efectivo" : paymentMode == MODE_TRANSFER ? "Transferencia" : "Mixto");
             if (orderDraft.length() > 0) o.put("items", orderDraft.toString());
             history.put(o); store("history", history);
@@ -856,6 +875,7 @@ public class MainActivity extends Activity {
             "  ·  Transf. " + money(o.optDouble("transfer")) +
             "  ·  Vuelto " + money(o.optDouble("change"));
         if (!o.optString("client").isEmpty()) line += "\nCliente: " + o.optString("client");
+        if (!o.optString("note").isEmpty()) line += "\nNota: " + o.optString("note");
         String storedItems = o.optString("items", "");
         if (!storedItems.isEmpty()) {
             try {
