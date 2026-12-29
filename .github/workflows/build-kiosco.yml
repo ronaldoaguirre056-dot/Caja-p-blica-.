@@ -42,6 +42,21 @@ jobs:
       - name: Compilar APK
         run: gradle --no-daemon -p kiosco assembleDebug
 
+      - name: Preparar herramienta de firma local
+        run: |
+          mkdir -p /tmp/apksigner/lib
+          cp "$ANDROID_HOME/build-tools/35.0.0/apksigner" /tmp/apksigner/apksigner
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" /tmp/apksigner/lib/apksigner.jar
+          chmod +x /tmp/apksigner/apksigner
+
+      - name: Publicar herramienta de firma local
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-ApkSigner-Tools
+          path: /tmp/apksigner/
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
