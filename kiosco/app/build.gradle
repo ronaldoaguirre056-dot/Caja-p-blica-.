@@ -1,0 +1,18 @@
+plugins {
+    id 'com.android.application'
+}
+android {
+    namespace 'com.cajarapida'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.cajarapida.kiosco'
+        minSdk 23
+        targetSdk 34
+        versionCode 15
+        versionName '9.1'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
