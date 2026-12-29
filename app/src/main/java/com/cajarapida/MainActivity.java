@@ -856,6 +856,20 @@ public class MainActivity extends Activity {
             "  ·  Transf. " + money(o.optDouble("transfer")) +
             "  ·  Vuelto " + money(o.optDouble("change"));
         if (!o.optString("client").isEmpty()) line += "\nCliente: " + o.optString("client");
+        String storedItems = o.optString("items", "");
+        if (!storedItems.isEmpty()) {
+            try {
+                JSONArray saleItems = new JSONArray(storedItems);
+                StringBuilder detail = new StringBuilder("\nPedido: ");
+                for (int i = 0; i < saleItems.length(); i++) {
+                    JSONObject product = saleItems.optJSONObject(i);
+                    if (product == null) continue;
+                    if (detail.length() > 8) detail.append(", ");
+                    detail.append(product.optString("name")).append(" × ").append(quantityText(product.optDouble("qty")));
+                }
+                line += detail.toString();
+            } catch (Exception ignored) {}
+        }
         if (deletable) addDeletableLine(parent, line, () -> {
             int index = historyIndex(o);
             if (index >= 0) { history = removeAt(history, index); store("history", history); showTab(TAB_ACTIVITY); }
