@@ -32,7 +32,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
-          key: caja-rapida-debug-keystore-v1
+          key: caja-rapida-debug-keystore-v3-1
       - name: Crear firma de depuración estable si falta
         run: |
           mkdir -p ~/.android
