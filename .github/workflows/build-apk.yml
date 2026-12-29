@@ -33,6 +33,12 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: caja-rapida-debug-keystore-v1
+      - name: Crear firma de depuración estable si falta
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -noprompt -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
+          fi
       - name: Construir APK
         run: gradle --no-daemon assembleDebug
       - name: Publicar APK
