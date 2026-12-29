@@ -191,9 +191,9 @@ public class MainActivity extends Activity {
             new LinearLayout.LayoutParams(0, dp(110), 1));
         page.addView(primary);
         LinearLayout secondary = horizontal();
-        secondary.addView(actionTile("↔", "ACTIVIDAD", "Gastos y entregas", Color.rgb(133, 83, 205), () -> showTab(TAB_ACTIVITY)),
+        secondary.addView(actionTile("✎", "ANOTAR", "Tareas rápidas", Color.rgb(133, 83, 205), () -> showTab(TAB_MORE)),
             new LinearLayout.LayoutParams(0, dp(105), 1));
-        secondary.addView(actionTile("☰", "HERRAMIENTAS", "Notas y cierres", Color.rgb(220, 132, 36), () -> showTab(TAB_MORE)),
+        secondary.addView(actionTile("♙", "CLIENTES", "Tu agenda", Color.rgb(220, 132, 36), () -> showTab(TAB_CLIENTS)),
             new LinearLayout.LayoutParams(0, dp(105), 1));
         page.addView(secondary);
 
@@ -316,7 +316,9 @@ public class MainActivity extends Activity {
             TextView remove = text("Quitar", 11, true, RED);
             remove.setGravity(Gravity.CENTER); remove.setPadding(dp(8), 0, dp(8), 0);
             remove.setOnClickListener(v -> removeOrderItem(index)); controls.addView(remove);
-            line.addView(controls); itemsCard.addView(line); addDivider(itemsCard);
+            line.addView(controls);
+            top.setOnClickListener(v -> editOrderItem(index));
+            itemsCard.addView(line); addDivider(itemsCard);
         }
         page.addView(itemsCard);
 
@@ -345,24 +347,42 @@ public class MainActivity extends Activity {
     }
 
     private void rememberFrequentItem(String name, double price) {
-        JSONArray updated = new JSONArray(); boolean replaced = false;
+        JSONArray updated = new JSONArray();
+        try { JSONObject latest = new JSONObject(); latest.put("name", name); latest.put("price", price); updated.put(latest); }
+        catch (Exception ignored) {}
         for (int i = 0; i < frequentItems.length(); i++) {
             JSONObject old = frequentItems.optJSONObject(i); if (old == null) continue;
-            if (old.optString("name").equalsIgnoreCase(name)) {
-                if (!replaced) {
-                    try { JSONObject n = new JSONObject(); n.put("name", name); n.put("price", price); updated.put(n); }
-                    catch (Exception ignored) {}
-                    replaced = true;
-                }
-            } else updated.put(old);
-        }
-        if (!replaced) {
-            try { JSONObject n = new JSONObject(); n.put("name", name); n.put("price", price); updated.put(n); }
-            catch (Exception ignored) {}
+            if (!old.optString("name").equalsIgnoreCase(name)) updated.put(old);
         }
         JSONArray limited = new JSONArray();
-        for (int i = Math.max(0, updated.length() - 8); i < updated.length(); i++) limited.put(updated.opt(i));
+        for (int i = 0; i < Math.min(8, updated.length()); i++) limited.put(updated.opt(i));
         frequentItems = limited; store("frequentItems", frequentItems);
+    }
+
+    private void editOrderItem(int index) {
+        JSONObject item = orderDraft.optJSONObject(index);
+        if (item == null) return;
+        LinearLayout form = dialogForm();
+        EditText name = dialogInput("Producto", false);
+        EditText price = dialogInput("Precio por kilo / unidad", true);
+        EditText qty = dialogInput("Cantidad (puede ser decimal)", false);
+        qty.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        name.setText(item.optString("name"));
+        price.setText(String.valueOf((long)item.optDouble("price")));
+        qty.setText(quantityText(item.optDouble("qty")));
+        form.addView(name); form.addView(price); form.addView(qty);
+        new AlertDialog.Builder(this).setTitle("Editar producto").setView(form)
+            .setNegativeButton("Cancelar", null).setPositiveButton("Guardar cambios", (d,w) -> {
+                String n = name.getText().toString().trim();
+                double p = value(price), q;
+                try { q = Double.parseDouble(qty.getText().toString().trim().replace(",", ".")); }
+                catch (Exception e) { q = 0; }
+                if (n.isEmpty() || p <= 0 || q <= 0) { toast("Revisá nombre, precio y cantidad."); return; }
+                try {
+                    item.put("name", n); item.put("price", p); item.put("qty", q);
+                    store("orderDraft", orderDraft); rememberFrequentItem(n, p); showTab(TAB_ORDER);
+                } catch (Exception e) { toast("No se pudo actualizar."); }
+            }).show();
     }
 
     private void changeOrderQty(int index, double delta) {
