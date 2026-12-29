@@ -29,7 +29,7 @@ import java.util.Date;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
-    private static final int TAB_HOME = 0, TAB_CHARGE = 1, TAB_ACTIVITY = 2, TAB_CLIENTS = 3, TAB_MORE = 4;
+    private static final int TAB_HOME = 0, TAB_ORDER = 1, TAB_CHARGE = 2, TAB_ACTIVITY = 3, TAB_CLIENTS = 4, TAB_MORE = 5;
     private static final int MODE_CASH = 0, MODE_TRANSFER = 1, MODE_MIXED = 2;
     private static final int REQ_EXPORT = 741;
     private static final int NAVY = Color.rgb(20, 34, 58);
@@ -41,14 +41,15 @@ public class MainActivity extends Activity {
     private static final int WHITE = Color.WHITE;
 
     private android.content.SharedPreferences prefs;
-    private JSONArray history, notes, clients, expenses, handoffs, closures;
+    private JSONArray history, notes, clients, expenses, handoffs, closures, orderDraft, frequentItems;
     private LinearLayout appRoot, page, navBar;
     private ScrollView pageScroll;
     private int currentTab = TAB_HOME;
     private int activityFilter = 0;
     private int paymentMode = MODE_CASH;
     private EditText dueInput, cashInput, transferInput, extraInput, targetChangeInput;
-    private EditText activeAmountInput;
+    private EditText activeAmountInput, orderNameInput, orderPriceInput, orderQtyInput;
+    private String pendingOrderTotal = "";
     private LinearLayout paymentFields;
     private TextView salePreview, clientPicker;
     private String selectedClient = "";
@@ -66,6 +67,8 @@ public class MainActivity extends Activity {
         expenses = readArray("expenses");
         handoffs = readArray("handoffs");
         closures = readArray("closures");
+        orderDraft = readArray("orderDraft");
+        frequentItems = readArray("frequentItems");
         if (!prefs.getString("pin_hash", "").isEmpty()) askForPin();
         else showTab(TAB_HOME);
     }
@@ -103,6 +106,7 @@ public class MainActivity extends Activity {
         setContentView(appRoot);
 
         if (tab == TAB_HOME) buildHome();
+        else if (tab == TAB_ORDER) buildOrder();
         else if (tab == TAB_CHARGE) buildCharge();
         else if (tab == TAB_ACTIVITY) buildActivity();
         else if (tab == TAB_CLIENTS) buildClients();
@@ -123,8 +127,8 @@ public class MainActivity extends Activity {
         wrapper.setOrientation(LinearLayout.VERTICAL);
         wrapper.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
         wrapper.addView(bar, new LinearLayout.LayoutParams(-1, dp(65)));
-        String[] icons = {"⌂", "＋", "↔", "♙", "☰"};
-        String[] names = {"Inicio", "Cobrar", "Actividad", "Clientes", "Más"};
+        String[] icons = {"⌂", "▤", "＋", "↔", "♙", "☰"};
+        String[] names = {"Inicio", "Pedido", "Cobrar", "Mov.", "Clientes", "Más"};
         for (int i = 0; i < names.length; i++) {
             final int index = i;
             LinearLayout item = new LinearLayout(this);
@@ -133,7 +137,7 @@ public class MainActivity extends Activity {
             item.setPadding(dp(3), dp(4), dp(3), dp(3));
             TextView icon = text(icons[i], 20, true, MUTED);
             icon.setGravity(Gravity.CENTER);
-            TextView title = text(names[i], 10, true, MUTED);
+            TextView title = text(names[i], 9, true, MUTED);
             title.setGravity(Gravity.CENTER);
             item.addView(icon);
             item.addView(title);
@@ -181,15 +185,15 @@ public class MainActivity extends Activity {
         TextView section = text("¿Qué necesitás hacer?", 19, true, NAVY);
         page.addView(section);
         LinearLayout primary = horizontal();
-        primary.addView(actionTile("＋", "COBRAR", "Calcular vuelto", BLUE, () -> showTab(TAB_CHARGE)),
+        primary.addView(actionTile("▤", "ARMAR PEDIDO", "Sumá productos", BLUE, () -> showTab(TAB_ORDER)),
             new LinearLayout.LayoutParams(0, dp(110), 1));
-        primary.addView(actionTile("▤", "MOVIMIENTOS", "Gastos y entregas", GREEN, () -> showTab(TAB_ACTIVITY)),
+        primary.addView(actionTile("＋", "COBRAR", "Vuelto inteligente", GREEN, () -> showTab(TAB_CHARGE)),
             new LinearLayout.LayoutParams(0, dp(110), 1));
         page.addView(primary);
         LinearLayout secondary = horizontal();
-        secondary.addView(actionTile("✎", "ANOTAR", "Tareas rápidas", Color.rgb(133, 83, 205), () -> showTab(TAB_MORE)),
+        secondary.addView(actionTile("↔", "ACTIVIDAD", "Gastos y entregas", Color.rgb(133, 83, 205), () -> showTab(TAB_ACTIVITY)),
             new LinearLayout.LayoutParams(0, dp(105), 1));
-        secondary.addView(actionTile("♙", "CLIENTES", "Tu agenda", Color.rgb(220, 132, 36), () -> showTab(TAB_CLIENTS)),
+        secondary.addView(actionTile("☰", "HERRAMIENTAS", "Notas y cierres", Color.rgb(220, 132, 36), () -> showTab(TAB_MORE)),
             new LinearLayout.LayoutParams(0, dp(105), 1));
         page.addView(secondary);
 
@@ -250,12 +254,164 @@ public class MainActivity extends Activity {
         return tile;
     }
 
+    // ---------- ORDER BUILDER ----------
+    private void buildOrder() {
+        addTop("Pedido del cliente", "Anotá lo que te pide y la cuenta se suma sola.");
+        LinearLayout totalCard = card(NAVY);
+        totalCard.addView(text("TOTAL DEL PEDIDO", 11, true, Color.rgb(197, 210, 235)));
+        totalCard.addView(text(orderMoney(), 34, true, WHITE));
+        totalCard.addView(text(orderDraft.length() + " productos en la cuenta", 11, false, Color.rgb(197, 210, 235)));
+        page.addView(totalCard);
+
+        LinearLayout addCard = card(WHITE);
+        addCard.addView(text("AGREGAR LO QUE TE PIDE", 13, true, NAVY));
+        orderNameInput = dialogStyleInput("Producto (ej. papas)", false);
+        orderPriceInput = dialogStyleInput("Precio por kilo / unidad", true);
+        orderQtyInput = dialogStyleInput("Cantidad (ej. 1 o 1,5)", false);
+        orderQtyInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        orderQtyInput.setText("1");
+        addCard.addView(orderNameInput);
+        LinearLayout priceQty = horizontal();
+        priceQty.addView(orderPriceInput, new LinearLayout.LayoutParams(0, dp(51), 2));
+        priceQty.addView(orderQtyInput, new LinearLayout.LayoutParams(0, dp(51), 1));
+        addCard.addView(priceQty);
+        addButton(addCard, "＋  AGREGAR A LA CUENTA", true, () -> addOrderItem());
+        page.addView(addCard);
+
+        LinearLayout frequent = card(WHITE);
+        frequent.addView(text("PRODUCTOS QUE USÁS SEGUIDO", 12, true, MUTED));
+        LinearLayout chips = horizontal();
+        int shown = Math.min(6, frequentItems.length());
+        if (shown == 0) frequent.addView(text("Cuando agregues productos, aparecerán acá para cargarlos más rápido.", 11, false, MUTED));
+        for (int i = 0; i < shown; i++) {
+            JSONObject item = frequentItems.optJSONObject(i); if (item == null) continue;
+            final String n = item.optString("name"); final double p = item.optDouble("price");
+            TextView quick = chip(n, () -> {
+                orderNameInput.setText(n); orderPriceInput.setText(String.valueOf((long)p)); orderQtyInput.setText("1");
+            });
+            chips.addView(quick);
+        }
+        frequent.addView(chips);
+        page.addView(frequent);
+
+        LinearLayout itemsCard = card(WHITE);
+        itemsCard.addView(text("DETALLE DEL PEDIDO", 14, true, NAVY));
+        if (orderDraft.length() == 0) itemsCard.addView(text("Todavía no agregaste productos.\nEscribí el primero arriba.", 13, false, MUTED));
+        for (int i = 0; i < orderDraft.length(); i++) {
+            JSONObject item = orderDraft.optJSONObject(i); if (item == null) continue;
+            final int index = i;
+            LinearLayout line = new LinearLayout(this); line.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout top = horizontal();
+            LinearLayout desc = new LinearLayout(this); desc.setOrientation(LinearLayout.VERTICAL);
+            desc.addView(text(item.optString("name"), 15, true, NAVY));
+            desc.addView(text(quantityText(item.optDouble("qty")) + " × " + money(item.optDouble("price")) + " c/u", 11, false, MUTED));
+            top.addView(desc, new LinearLayout.LayoutParams(0, -2, 1));
+            top.addView(text(money(item.optDouble("qty") * item.optDouble("price")), 15, true, GREEN));
+            line.addView(top);
+            LinearLayout controls = horizontal();
+            controls.addView(smallAction("−", () -> changeOrderQty(index, -1)), new LinearLayout.LayoutParams(dp(48), dp(37)));
+            TextView qty = text("Cantidad: " + quantityText(item.optDouble("qty")), 12, true, NAVY);
+            qty.setGravity(Gravity.CENTER); controls.addView(qty, new LinearLayout.LayoutParams(0, dp(37), 1));
+            controls.addView(smallAction("+", () -> changeOrderQty(index, 1)), new LinearLayout.LayoutParams(dp(48), dp(37)));
+            TextView remove = text("Quitar", 11, true, RED);
+            remove.setGravity(Gravity.CENTER); remove.setPadding(dp(8), 0, dp(8), 0);
+            remove.setOnClickListener(v -> removeOrderItem(index)); controls.addView(remove);
+            line.addView(controls); itemsCard.addView(line); addDivider(itemsCard);
+        }
+        page.addView(itemsCard);
+
+        LinearLayout footer = card(Color.rgb(235, 241, 255));
+        footer.addView(text("TOTAL A COBRAR", 11, true, BLUE));
+        footer.addView(text(orderMoney(), 29, true, NAVY));
+        addButton(footer, "PASAR TOTAL A COBRAR", true, () -> sendOrderToCharge());
+        addButton(footer, "VACIAR PEDIDO", false, () -> clearOrder());
+        page.addView(footer);
+        addButton(page, "VOLVER AL INICIO", false, () -> showTab(TAB_HOME));
+    }
+
+    private void addOrderItem() {
+        String name = orderNameInput.getText().toString().trim();
+        double price = value(orderPriceInput);
+        double qty;
+        try { qty = Double.parseDouble(orderQtyInput.getText().toString().trim().replace(",", ".")); }
+        catch (Exception e) { qty = 0; }
+        if (name.isEmpty() || price <= 0 || qty <= 0) { toast("Completá producto, precio y cantidad."); return; }
+        try {
+            JSONObject line = new JSONObject(); line.put("name", name); line.put("price", price); line.put("qty", qty);
+            orderDraft.put(line); store("orderDraft", orderDraft); rememberFrequentItem(name, price);
+            orderNameInput.setText(""); orderPriceInput.setText(""); orderQtyInput.setText("1");
+            showTab(TAB_ORDER); toast(name + " agregado.");
+        } catch (Exception e) { toast("No se pudo agregar el producto."); }
+    }
+
+    private void rememberFrequentItem(String name, double price) {
+        JSONArray updated = new JSONArray(); boolean replaced = false;
+        for (int i = 0; i < frequentItems.length(); i++) {
+            JSONObject old = frequentItems.optJSONObject(i); if (old == null) continue;
+            if (old.optString("name").equalsIgnoreCase(name)) {
+                if (!replaced) {
+                    try { JSONObject n = new JSONObject(); n.put("name", name); n.put("price", price); updated.put(n); }
+                    catch (Exception ignored) {}
+                    replaced = true;
+                }
+            } else updated.put(old);
+        }
+        if (!replaced) {
+            try { JSONObject n = new JSONObject(); n.put("name", name); n.put("price", price); updated.put(n); }
+            catch (Exception ignored) {}
+        }
+        JSONArray limited = new JSONArray();
+        for (int i = Math.max(0, updated.length() - 8); i < updated.length(); i++) limited.put(updated.opt(i));
+        frequentItems = limited; store("frequentItems", frequentItems);
+    }
+
+    private void changeOrderQty(int index, double delta) {
+        JSONObject item = orderDraft.optJSONObject(index); if (item == null) return;
+        double qty = item.optDouble("qty") + delta;
+        if (qty <= 0) { removeOrderItem(index); return; }
+        try { item.put("qty", qty); store("orderDraft", orderDraft); showTab(TAB_ORDER); }
+        catch (Exception ignored) {}
+    }
+
+    private void removeOrderItem(int index) {
+        orderDraft = removeAt(orderDraft, index); store("orderDraft", orderDraft); showTab(TAB_ORDER);
+    }
+
+    private void clearOrder() {
+        if (orderDraft.length() == 0) return;
+        new AlertDialog.Builder(this).setMessage("¿Vaciar todos los productos del pedido?")
+            .setNegativeButton("Cancelar", null).setPositiveButton("Vaciar", (d,w) -> {
+                orderDraft = new JSONArray(); store("orderDraft", orderDraft); showTab(TAB_ORDER);
+            }).show();
+    }
+
+    private double orderTotal() {
+        double total = 0;
+        for (int i = 0; i < orderDraft.length(); i++) {
+            JSONObject item = orderDraft.optJSONObject(i);
+            if (item != null) total += item.optDouble("price") * item.optDouble("qty");
+        }
+        return total;
+    }
+
+    private String orderMoney() { return money(orderTotal()); }
+    private String quantityText(double value) {
+        return String.format(Locale.getDefault(), value == Math.rint(value) ? "%.0f" : "%.2f", value);
+    }
+
+    private void sendOrderToCharge() {
+        if (orderDraft.length() == 0 || orderTotal() <= 0) { toast("Primero agregá productos al pedido."); return; }
+        pendingOrderTotal = String.valueOf(Math.round(orderTotal()));
+        showTab(TAB_CHARGE); toast("Total del pedido pasado al cobro.");
+    }
+
     // ---------- CHARGE CALCULATOR ----------
     private void buildCharge() {
         addTop("Nuevo cobro", "Una cuenta clara. El vuelto sale solo.");
         LinearLayout amountCard = card(WHITE);
         amountCard.addView(text("1. ¿CUÁNTO TENÉS QUE COBRAR?", 12, true, MUTED));
         dueInput = amountField("Ej. 7.000");
+        if (!pendingOrderTotal.isEmpty()) { dueInput.setText(pendingOrderTotal); pendingOrderTotal = ""; }
         amountCard.addView(dueInput);
         page.addView(amountCard);
 
@@ -545,7 +701,9 @@ public class MainActivity extends Activity {
             o.put("transfer", transfer); o.put("change", Math.max(0, change));
             o.put("cashNet", cashNeeded); o.put("client", selectedClient);
             o.put("method", paymentMode == MODE_CASH ? "Efectivo" : paymentMode == MODE_TRANSFER ? "Transferencia" : "Mixto");
+            if (orderDraft.length() > 0) o.put("items", orderDraft.toString());
             history.put(o); store("history", history);
+            if (orderDraft.length() > 0) { orderDraft = new JSONArray(); store("orderDraft", orderDraft); }
             String receipt = "Cobro guardado\nTotal: " + money(due) + "\nVuelto: " + money(Math.max(0, change));
             clearCharge();
             new AlertDialog.Builder(this).setTitle("¡Cobro registrado!").setMessage(receipt)
@@ -608,18 +766,18 @@ public class MainActivity extends Activity {
             if (expenses.length() == 0) list.addView(text("Todavía no registraste gastos.", 13, false, MUTED));
             for (int i = expenses.length() - 1; i >= 0; i--) {
                 JSONObject o = expenses.optJSONObject(i);
-                if (o != null) addDeletableLine(list, o.optString("date") + "\n" + o.optString("desc") + " · " + money(o.optDouble("amount")) + " · " + o.optString("method"), () -> {
-                    expenses = removeAt(expenses, i); store("expenses", expenses); showTab(TAB_ACTIVITY);
-                });
+                if (o != null) { final int index = i; addDeletableLine(list, o.optString("date") + "\n" + o.optString("desc") + " · " + money(o.optDouble("amount")) + " · " + o.optString("method"), () -> {
+                    expenses = removeAt(expenses, index); store("expenses", expenses); showTab(TAB_ACTIVITY);
+                }); }
             }
         } else if (activityFilter == 2) {
             list.addView(text("Entregas a kiosquera", 15, true, NAVY));
             if (handoffs.length() == 0) list.addView(text("Todavía no registraste entregas.", 13, false, MUTED));
             for (int i = handoffs.length() - 1; i >= 0; i--) {
                 JSONObject o = handoffs.optJSONObject(i);
-                if (o != null) addDeletableLine(list, o.optString("date") + "\n" + money(o.optDouble("amount")) + " · " + o.optString("method", "Efectivo") + " · " + o.optString("note"), () -> {
-                    handoffs = removeAt(handoffs, i); store("handoffs", handoffs); showTab(TAB_ACTIVITY);
-                });
+                if (o != null) { final int index = i; addDeletableLine(list, o.optString("date") + "\n" + money(o.optDouble("amount")) + " · " + o.optString("method", "Efectivo") + " · " + o.optString("note"), () -> {
+                    handoffs = removeAt(handoffs, index); store("handoffs", handoffs); showTab(TAB_ACTIVITY);
+                }); }
             }
         } else {
             list.addView(text("Cierres de caja", 15, true, NAVY));
@@ -810,6 +968,13 @@ public class MainActivity extends Activity {
             addDivider(notesCard);
         }
         page.addView(notesCard);
+
+        addSpace(page, 10);
+        LinearLayout clientsCard = card(WHITE);
+        clientsCard.addView(text("AGENDA DE CLIENTES", 14, true, NAVY));
+        clientsCard.addView(text(clients.length() + " clientes guardados", 12, false, MUTED));
+        addButton(clientsCard, "ABRIR CLIENTES", false, () -> showTab(TAB_CLIENTS));
+        page.addView(clientsCard);
 
         addSpace(page, 10);
         LinearLayout cashCard = card(WHITE);
