@@ -127,11 +127,11 @@ replace_once(
 )
 
 # Marcar productos agotados de forma diferente a los que están bajos de stock.
-replace_once(
+replace_regex_once(
     "app/src/main/java/com/cajarapida/Precios.java",
-    r'''            String tags = (p.optBoolean("fav", true) ? "  ⭐" : "") + (p.optBoolean("falta") ? "  🛒 STOCK BAJO" : "") + (expiring(p) ? "\\n⚠️ Vence " + p.optString("vence") : "") + (p.has("stock") ? "\\n📦 Stock: " + stockLabel(p) : "\\n📦 Sin control de stock");''',
+    r'''^[ \t]*String tags = .*?;$''',
     r'''            String stockState = p.has("stock") ? (p.optDouble("stock") <= 0d ? "  ⚠️ AGOTADO" : (p.optBoolean("falta") ? "  🛒 STOCK BAJO" : "")) : "";
-            String tags = (p.optBoolean("fav", true) ? "  ⭐" : "") + stockState + (expiring(p) ? "\\n⚠️ Vence " + p.optString("vence") : "") + (p.has("stock") ? "\\n📦 Stock: " + stockLabel(p) : "\\n📦 Sin control de stock");''',
+            String tags = (p.optBoolean("fav", true) ? "  ⭐" : "") + stockState + (expiring(p) ? "\n⚠️ Vence " + p.optString("vence") : "") + (p.has("stock") ? "\n📦 Stock: " + stockLabel(p) : "\n📦 Sin control de stock");''',
     "Indicador de stock agotado"
 )
 
