@@ -1,4 +1,4 @@
-name: Build Caja Rápida Kiosco
+name: Build Caja Rápida Kiosco # Ejecuta el parche de funcionalidades 9.2
 
 on:
   push:
