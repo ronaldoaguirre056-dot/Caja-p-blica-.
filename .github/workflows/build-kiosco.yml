@@ -21,22 +21,9 @@ jobs:
         run: |
           cat kiosco-source/part*.b64 | base64 --decode | tar -xJf -
 
-      - name: Inspeccionar estructura de la aplicación
+      - name: Aplicar mejoras de calculadora, dictado y stock
         working-directory: kiosco
-        run: |
-          echo "===== RAPIDO JAVA ====="
-          sed -n '1,1800p' app/src/main/java/com/cajarapida/Rapido.java
-
-      - name: Inspeccionar dictado y catálogo
-        working-directory: kiosco
-        run: |
-          echo "===== ARCHIVOS JAVA ====="
-          find app/src/main/java/com/cajarapida -maxdepth 1 -type f -name '*.java' -printf '%f\\n'
-          for f in app/src/main/java/com/cajarapida/MainActivity.java app/src/main/java/com/cajarapida/Precios.java; do
-            if [ -f "$f" ]; then echo "===== $f ====="; sed -n '1,2400p' "$f"; fi
-          done
-          echo "===== VOICE AND STOCK MATCHES ====="
-          grep -RniE 'dictat|speech|recognizer|voice|onActivityResult|stock|invent|entrada|salida' app/src/main/java/com/cajarapida || true
+        run: python ../.github/scripts/patch_kiosco.py
 
       - name: Preparar Java
         uses: actions/setup-java@v4
@@ -56,7 +43,7 @@ jobs:
           accept-android-sdk-licenses: true
 
       - name: Compilar APK
-        run: gradle --no-daemon -p kiosco assembleDebug
+        run: gradle --no-daemon -p kiosco clean assembleDebug
 
       - name: Preparar herramienta de firma local
         run: |
