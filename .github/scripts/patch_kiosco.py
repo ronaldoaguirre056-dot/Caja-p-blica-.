@@ -337,12 +337,18 @@ replace_once(
     "Método para dictar y guardar precios"
 )
 
-# 6) Versionar la app para que Android la reconozca como una actualización.
+# 6) Asegurar la versión 9.2 sin depender del número exacto de la fuente comprimida.
+import re
 gradle = Path("app/build.gradle")
 build = gradle.read_text(encoding="utf-8")
-if "versionCode 15" not in build or "versionName '9.1'" not in build:
-    raise RuntimeError("No se encontró la versión esperada 9.1 en app/build.gradle")
-build = build.replace("versionCode 15", "versionCode 16", 1).replace("versionName '9.1'", "versionName '9.2'", 1)
+code_match = re.search(r"versionCode\\s+(\\d+)", build)
+name_match = re.search(r"versionName\\s+['\\\"]([^'\\\"]+)['\\\"]", build)
+if not code_match or not name_match:
+    raise RuntimeError("No se encontraron versionCode y versionName en app/build.gradle")
+current_code = int(code_match.group(1))
+if current_code < 16:
+    build = re.sub(r"versionCode\\s+\\d+", "versionCode 16", build, count=1)
+build = re.sub(r"versionName\\s+['\\\"][^'\\\"]+['\\\"]", "versionName '9.2'", build, count=1)
 gradle.write_text(build, encoding="utf-8")
 
 print("Aplicadas mejoras: dictado de precios, interpretación de cantidades, historial de stock y versión 9.2.")
