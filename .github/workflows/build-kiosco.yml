@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "kiosco-source/**"
+      - ".github/scripts/patch_kiosco.py"
       - ".github/workflows/build-kiosco.yml"
   workflow_dispatch:
 
