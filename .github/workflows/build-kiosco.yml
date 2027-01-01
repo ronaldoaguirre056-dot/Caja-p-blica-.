@@ -1,4 +1,4 @@
-name: Build Caja Rápida Kiosco # Ejecuta el parche de funcionalidades 9.2 y el historial de stock
+name: Build Caja Rápida Kiosco # Ejecuta el parche de funcionalidades 9.2 y el historial de stock y dictado de precios
 
 on:
   push:
