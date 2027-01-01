@@ -1,6 +1,10 @@
 name: Build Caja Rápida Kiosco
 
 on:
+  push:
+    paths:
+      - "kiosco-source/**"
+      - ".github/workflows/build-kiosco.yml"
   workflow_dispatch:
 
 permissions:
@@ -55,7 +59,7 @@ jobs:
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: Caja-Rapida-Kiosco-9.1
+          name: Caja-Rapida-Kiosco-9.2
           path: kiosco/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
