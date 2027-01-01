@@ -1,6 +1,10 @@
 name: Build Caja Rápida Kiosco
 
 on:
+  push:
+    paths:
+      - "kiosco-source/**"
+      - ".github/workflows/build-kiosco.yml"
   workflow_dispatch:
 
 permissions:
