@@ -8,6 +8,15 @@ def replace_once(path, old, new, label):
         raise RuntimeError(f"{label}: se esperaba 1 coincidencia y hay {count}")
     path.write_text(source.replace(old, new, 1), encoding="utf-8")
 
+def replace_regex_once(path, pattern, new, label):
+    import re
+    path = Path(path)
+    source = path.read_text(encoding="utf-8")
+    source, count = re.subn(pattern, lambda _m: new, source, count=1, flags=re.MULTILINE)
+    if count != 1:
+        raise RuntimeError(f"{label}: se esperaba 1 coincidencia y hay {count}")
+    path.write_text(source, encoding="utf-8")
+
 # 1) La venta por voz debe admitir una frase completa ("Coca-Cola, 2.250")
 # y varios productos unidos por "y". El precio dictado es precio unitario.
 replace_once(
@@ -17,16 +26,11 @@ replace_once(
     "Separación de frases del dictado"
 )
 
-replace_once(
+replace_regex_once(
     "app/src/main/java/com/cajarapida/Rapido.java",
-    r'''            double quantity = byWeight ? spokenWeight(beforeName) : spokenNumber(beforeName);
-            if (quantity <= 0d) quantity = 1d;
-            long linePrice=spokenNumber(phrase.substring(Math.min(phrase.length(),at+matchedName.length())));
-            if(linePrice<=0) linePrice=Math.round(matched.optLong("price")*quantity);''',
+    r'''            long linePrice\s*=\s*spokenNumber\(phrase\.substring\(Math\.min\(phrase\.length\(\),\s*at\s*\+\s*matchedName\.length\(\)\)\)\);\s*
+            if\s*\(\s*linePrice\s*<=\s*0\s*\)\s*linePrice\s*=\s*Math\.round\(matched\.optLong\("price"\)\s*\*\s*quantity\);''',
     r'''            String priceSpeech = phrase.substring(Math.min(phrase.length(), at + matchedName.length()));
-            double quantity = byWeight ? spokenWeight(beforeName) : spokenNumber(beforeName);
-            if (byWeight && quantity <= 0d) quantity = spokenWeight(priceSpeech);
-            if (quantity <= 0d) quantity = 1d;
             long unitPrice = spokenNumber(priceSpeech);
             if (unitPrice <= 0) unitPrice = matched.optLong("price");
             long linePrice = Math.round(unitPrice * quantity);''',
