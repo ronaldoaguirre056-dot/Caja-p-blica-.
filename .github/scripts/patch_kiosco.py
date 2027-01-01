@@ -256,16 +256,16 @@ replace_once(
             VoiceMatch match = clean.get(i);
             int end = i + 1 < clean.size() ? clean.get(i + 1).start : normalized.length();
             String tail = normalized.substring(Math.min(match.end, end), end);
-            tail = tail.replaceFirst("(?i)\\\\s+y\\\\s+(?:un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\\\\s*$", "");
+            tail = tail.replaceFirst("(?i)\\s+y\\s+(?:un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\\s*$", "");
             long price = Rapido.spokenNumber(tail);
             if (price > 0) changes.add(new VoicePriceChange(match.product, match.product.optString("name"), price, false));
         }
 
         // Si el nombre todavía no está en Precios, admite el formato "Papas, tres mil cien".
         if (changes.isEmpty()) {
-            String[] segments = transcript.split("(?i)\\\\s*(?:;|\\\\by\\\\b)\\\\s*");
+            String[] segments = transcript.split("(?i)\\s*(?:;|\\by\\b)\\s*");
             for (String segment : segments) {
-                java.util.regex.Matcher pair = java.util.regex.Pattern.compile("(?i)^\\\\s*(.+?)\\\\s*[, :]\\\\s*(.+?)\\\\s*$").matcher(segment);
+                java.util.regex.Matcher pair = java.util.regex.Pattern.compile("(?i)^\\s*(.+?)\\s*[, :]\\s*(.+?)\\s*$").matcher(segment);
                 if (!pair.matches()) continue;
                 String name = pair.group(1).trim();
                 long price = Rapido.spokenNumber(pair.group(2));
@@ -287,29 +287,37 @@ replace_once(
 
         if (changes.isEmpty()) {
             new android.app.AlertDialog.Builder(a).setTitle("No pude reconocer el precio")
-                .setMessage("Probá diciendo: Coca-Cola, dos mil doscientos cincuenta.\\nTambién podés decir: Papas, tres mil cien.")
+                .setMessage("Probá diciendo: Coca-Cola, dos mil doscientos cincuenta.\nTambién podés decir: Papas, tres mil cien.")
                 .setPositiveButton("Entendido", null).show();
             return;
         }
-        StringBuilder summary = new StringBuilder();
+        final java.util.List<EditText> priceInputs = new java.util.ArrayList<EditText>();
+        LinearLayout form = a.dialogForm();
         for (VoicePriceChange change : changes) {
-            if (summary.length() > 0) summary.append("\\n\\n");
-            summary.append(change.name).append("\\n");
-            summary.append(change.fresh ? "Producto nuevo" : "Antes: " + a.money(change.product.optDouble("price")));
-            summary.append("  →  ").append(a.money(change.price));
+            form.addView(a.text(change.name + (change.fresh ? " · PRODUCTO NUEVO" : " · " + a.money(change.product.optDouble("price"))), 13, true, Rapido.NAVY));
+            EditText priceInput = a.dialogInput("Precio nuevo de " + change.name, true);
+            priceInput.setText(String.valueOf(change.price));
+            form.addView(priceInput);
+            priceInputs.add(priceInput);
         }
-        new android.app.AlertDialog.Builder(a).setTitle("Revisá los precios escuchados")
-            .setMessage(summary.toString() + "\\n\\n¿Guardar estos precios?")
-            .setNegativeButton("Corregir", null)
+        ScrollView scroll = new ScrollView(a);
+        scroll.addView(form);
+        new android.app.AlertDialog.Builder(a).setTitle("Revisá y corregí los precios")
+            .setMessage("Podés cambiar cada importe antes de guardarlo.")
+            .setView(scroll)
+            .setNegativeButton("Cancelar", null)
             .setPositiveButton("Guardar precios", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface dialog, int which) {
                     try {
-                        for (VoicePriceChange change : changes) {
-                            change.product.put("name", change.name).put("price", change.price);
+                        for (int i = 0; i < changes.size(); i++) {
+                            VoicePriceChange change = changes.get(i);
+                            long finalPrice = Math.round(a.value(priceInputs.get(i)));
+                            if (finalPrice <= 0) { a.toast("El precio de " + change.name + " no es válido."); return; }
+                            change.product.put("name", change.name).put("price", finalPrice);
                             if (change.fresh) change.product.put("fav", true).put("vendidos", 0);
                             boolean alreadyPresent = false;
-                            for (int i = 0; i < items.length(); i++) {
-                                if (items.optJSONObject(i) == change.product) { alreadyPresent = true; break; }
+                            for (int j = 0; j < items.length(); j++) {
+                                if (items.optJSONObject(j) == change.product) { alreadyPresent = true; break; }
                             }
                             if (!alreadyPresent) items.put(change.product);
                         }
