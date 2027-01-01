@@ -33,8 +33,10 @@ jobs:
           echo "===== ARCHIVOS JAVA ====="
           find app/src/main/java/com/cajarapida -maxdepth 1 -type f -name '*.java' -printf '%f\\n'
           for f in app/src/main/java/com/cajarapida/MainActivity.java app/src/main/java/com/cajarapida/Precios.java; do
-            if [ -f "$f" ]; then echo "===== $f ====="; sed -n '1,1800p' "$f"; fi
+            if [ -f "$f" ]; then echo "===== $f ====="; sed -n '1,2400p' "$f"; fi
           done
+          echo "===== VOICE AND STOCK MATCHES ====="
+          grep -RniE 'dictat|speech|recognizer|voice|onActivityResult|stock|invent|entrada|salida' app/src/main/java/com/cajarapida || true
 
       - name: Preparar Java
         uses: actions/setup-java@v4
