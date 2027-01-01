@@ -341,14 +341,14 @@ replace_once(
 import re
 gradle = Path("app/build.gradle")
 build = gradle.read_text(encoding="utf-8")
-code_match = re.search(r"versionCode\\s+(\\d+)", build)
-name_match = re.search(r"versionName\\s+['\\\"]([^'\\\"]+)['\\\"]", build)
+code_match = re.search(r"versionCode\s+(\d+)", build)
+name_match = re.search(r'''versionName\s+['"]([^'"]+)['"]''', build)
 if not code_match or not name_match:
     raise RuntimeError("No se encontraron versionCode y versionName en app/build.gradle")
 current_code = int(code_match.group(1))
 if current_code < 16:
-    build = re.sub(r"versionCode\\s+\\d+", "versionCode 16", build, count=1)
-build = re.sub(r"versionName\\s+['\\\"][^'\\\"]+['\\\"]", "versionName '9.2'", build, count=1)
+    build = re.sub(r"versionCode\s+\d+", "versionCode 16", build, count=1)
+build = re.sub(r'''versionName\s+['"][^'"]+['"]''', "versionName '9.2'", build, count=1)
 gradle.write_text(build, encoding="utf-8")
 
 print("Aplicadas mejoras: dictado de precios, interpretación de cantidades, historial de stock y versión 9.2.")
