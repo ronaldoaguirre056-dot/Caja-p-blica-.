@@ -27,6 +27,15 @@ jobs:
           echo "===== RAPIDO JAVA ====="
           sed -n '1,1800p' app/src/main/java/com/cajarapida/Rapido.java
 
+      - name: Inspeccionar dictado y catálogo
+        working-directory: kiosco
+        run: |
+          echo "===== ARCHIVOS JAVA ====="
+          find app/src/main/java/com/cajarapida -maxdepth 1 -type f -name '*.java' -printf '%f\\n'
+          for f in app/src/main/java/com/cajarapida/MainActivity.java app/src/main/java/com/cajarapida/Precios.java; do
+            if [ -f "$f" ]; then echo "===== $f ====="; sed -n '1,1800p' "$f"; fi
+          done
+
       - name: Preparar Java
         uses: actions/setup-java@v4
         with:
